@@ -7,3 +7,5 @@
 *.cmd text eol=crlf
 *.sh text eol=lf
 
+# Hooks run under /bin/sh - CRLF would break the interpreter line
+.githooks/* text eol=lf

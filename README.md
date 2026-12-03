@@ -23,6 +23,9 @@ so a screenshot shows which build ran. IntuneWin32Helper's checks live in its `T
 (`Tests/Invoke-RepoChecks.ps1` plus the `Tests/Test-*.ps1` behaviour tests), GroupAppAssignment's in
 `Test-GroupAppAssignment.ps1`.
 
+Repository hooks: `sh .githooks/installieren.sh` once per working copy. The pre-commit hook runs the
+checks of every tool touched by the commit and bumps that tool's `VERSION`.
+
 Author: Alexander Zarenko IT Consulting (AZITC).
 
 ## License
