@@ -9,30 +9,19 @@ Tools for Microsoft Intune, one folder per tool. Windows PowerShell 5.1, Microso
 
 ## Rückkehrpunkte
 
-Stände, die nachweislich gegen einen echten Tenant gelaufen sind, stehen mit
-Beleg und bekannten Mängeln in [RELEASES.md](RELEASES.md). Dort steht auch, wie
-man dorthin zurückkehrt, wenn die Weiterentwicklung etwas bricht.
+Freigegebene Stände stehen mit ihren bekannten
+Einschränkungen in [RELEASES.md](RELEASES.md). Dort steht auch, wie man dorthin
+zurückkehrt und welche Grenzen der aktuelle Stand hat.
 
 ## Repository conventions
 
 All `.ps1` files are UTF-8 with BOM (otherwise Windows PowerShell 5.1 mangles non-ASCII characters) and run
 on Windows PowerShell 5.1. Line endings: CRLF via `.gitattributes`.
 
-Each tool carries its own `VERSION` file, one line, read by the tool and shown in its window title.
-The `pre-commit` hook raises its last number for every tool a commit touches, so builds can be told
-apart; a `VERSION` already staged - a deliberate jump to 2.1.0 - is left alone. The hook refuses a
-commit when a `VERSION` does not end in a number, or when no `.ps1` of that tool reads it - a number
-nobody sees would grow forever. The same hook runs a tool's `Tests/Invoke-RepoChecks.ps1` if it has
-one and refuses the commit when a check fails.
-
-Activate the hooks once per clone:
-
-```bash
-git config core.hooksPath .githooks
-```
-
-Without PowerShell on the machine (a Linux clone, say) the hook cannot run the checks. It says so
-loudly rather than passing silently.
+Each tool carries its own `VERSION` file, one line, read by the tool and shown in its window title,
+so a screenshot shows which build ran. IntuneWin32Helper's checks live in its `Tests/` folder
+(`Tests/Invoke-RepoChecks.ps1` plus the `Tests/Test-*.ps1` behaviour tests), GroupAppAssignment's in
+`Test-GroupAppAssignment.ps1`.
 
 Author: Alexander Zarenko IT Consulting (AZITC).
 
