@@ -8,8 +8,7 @@ function Measure-PackageContentPath {
         Der laengste Pfad, den dieses Paket auf dem Client erzeugt.
 
         .DESCRIPTION
-        Muster aus SCCMAppHelper, auf Intune uebertragen. Windows bricht bei 260
-        Zeichen ab, 259 sind nutzbar. Beim Packen faellt das nicht auf, weil das
+        Windows bricht bei 260 Zeichen ab, 259 sind nutzbar. Beim Packen faellt das nicht auf, weil das
         Quellverzeichnis per subst an einem Laufwerksbuchstaben haengt und
         dadurch kurz ist. Auf dem Client entpackt die Intune Management Extension
         nach C:\Windows\IMECache\<guid>\ - erst dort entscheidet die Laenge, und
@@ -75,7 +74,7 @@ function Write-PackagePathWarning {
 
 function Get-InstallerEngineSwitch {
     <#
-        Die Silent-Schalter je Installer-Engine. Uebernommen aus SCCMAppHelper.
+        Die Silent-Schalter je Installer-Engine.
         'unknown' bekommt /S - den NSIS-Schalter - und einen Vermerk, dass das
         geraten ist. Der Vermerk landet als Kommentar im erzeugten Befehl, damit
         beim Nachlesen niemand eine Sicherheit unterstellt, die es nicht gibt.
@@ -85,9 +84,9 @@ function Get-InstallerEngineSwitch {
     switch ($Engine.ToLower()) {
         # /ALLUSERS: Intune installiert als SYSTEM. Ein Inno-Setup, das beide
         # Modi erlaubt, installiert sonst benutzerbezogen - ins Profil von
-        # SYSTEM. Im Feld (2026-09-28, Greenshot 1.3.315) landete die App so in
-        # C:\Windows\system32\config\systemprofile\AppData\Local\Programs\ und
-        # war fuer den Benutzer nicht vorhanden. Setups mit nur einem Modus
+        # SYSTEM, also z. B. nach
+        # C:\Windows\system32\config\systemprofile\AppData\Local\Programs\, und
+        # ist fuer den Benutzer nicht vorhanden. Setups mit nur einem Modus
         # ignorieren den Schalter.
         'inno'           { return [pscustomobject]@{ Engine = 'inno';           Install = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /ALLUSERS'; Uninstall = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART'; Note = '' } }
         'nsis'           { return [pscustomobject]@{ Engine = 'nsis';           Install = '/S';                                       Uninstall = '/S';                                       Note = '' } }
@@ -102,9 +101,9 @@ function Get-InstallerEngineSwitch {
 function Get-InstallerEngine {
     <#
         Erkennt die Installer-Engine an der Datei selbst: Versionsressource plus
-        die ersten 6 MB als ASCII und als Unicode. Uebernommen aus SCCMAppHelper.
+        die ersten 6 MB als ASCII und als Unicode.
 
-        Der Sinn: die Silent-Schalter muessen nicht mehr von Hand in Apps.csv
+        Der Sinn: die Silent-Schalter muessen nicht von Hand in Apps.csv
         getippt werden. Was nicht erkannt wird, ist ausdruecklich geraten und
         sagt das auch.
     #>
@@ -164,13 +163,12 @@ function Get-DerivedInstallCommands {
         Leitet Install- und Uninstall-Befehl aus dem Installer im Paket ab.
 
         .DESCRIPTION
-        Bisher musste der Benutzer sie von Hand in Apps.csv tippen oder in der
-        ISE ins PSADT-Skript schreiben - mit zwei "pause" im Ablauf. Damit war
-        Massenerstellung fuer Nicht-WinGet-Apps konstruktiv unmoeglich.
+        Ohne diese Ableitung muesste der Benutzer sie fuer jede Nicht-WinGet-App
+        von Hand in Apps.csv tippen oder ins PSADT-Skript schreiben - eine
+        Massenerstellung waere so nicht moeglich.
 
-        Die Befehlsformen sind die des Schwester-Tools SCCMAppHelper:
-        MSI ueber Start-ADTMsiProcess, EXE ueber Start-ADTProcess und
-        Uninstall-ADTApplication.
+        Befehlsformen: MSI ueber Start-ADTMsiProcess, EXE ueber Start-ADTProcess
+        und Uninstall-ADTApplication.
 
         .OUTPUTS
         Objekt mit Install, Uninstall, Engine, FileName und Note - oder $null,
@@ -225,8 +223,8 @@ function Get-InstallCommandsForFile {
     # Dieselbe Regel wie die Erkennung (detection_template.ps1: DisplayName -like
     # "<Name>*"). Ohne -NameMatch vergleicht PSADT 4 mit 'Contains' und
     # deinstalliert JEDEN Treffer (Uninstall-ADTApplication: foreach) - "Git"
-    # haette auch "GitHub Desktop" entfernt, und Erkennung und Deinstallation
-    # konnten verschiedene Eintraege treffen.
+    # wuerde auch "GitHub Desktop" entfernen, und Erkennung und Deinstallation
+    # koennten verschiedene Eintraege treffen.
     $install   = "Start-ADTProcess -FilePath '$name' -ArgumentList '$($engine.Install)'"
     $uninstall = "Uninstall-ADTApplication -Name '$searchName*' -NameMatch 'Wildcard' -ApplicationType EXE -AdditionalArgumentList '$($engine.Uninstall)'"
     if ($engine.Note) {

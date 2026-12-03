@@ -75,9 +75,8 @@ function Move-IntoFolder {
         .DESCRIPTION
         Move-Item auf einen Ordner ist unter Windows PowerShell 5.1 NICHT atomar: ist darin eine
         Datei offen (FileShare Read, ohne Delete; z. B. der Virenscanner auf der frisch angelegten
-        Vorlage), wirft es, hat aber einen Teil schon verschoben. Ohne -ErrorAction Stop lief der
-        Bau dann sogar weiter und packte ein halbes Paket (gemessen 25.11.2026, claude-memory
-        _wissen/ps51-move-item-nicht-atomar.md).
+        Vorlage), wirft es, hat aber einen Teil schon verschoben. Ohne -ErrorAction Stop liefe der
+        Bau dann sogar weiter und packte ein halbes Paket.
 
         Hier geht jeder Eintrag per [IO.Directory]::Move bzw. [IO.File]::Move - ein Umbenennen,
         das ganz oder gar nicht gelingt. Quelle und Ziel liegen im selben Paketordner, also auf
@@ -119,9 +118,8 @@ function Build-AppPackage {
         Baut das Paket zu einer Definition aus Apps.csv.
 
         .DESCRIPTION
-        Der einzige Weg, ein Paket anzulegen. Stand frueher als Schleifenrumpf in
-        createApps; jetzt von "Build" und von "Deploy" (fuer Zeilen ohne Paket)
-        gemeinsam benutzt. Gibt den Paketordner zurueck.
+        Der einzige Weg, ein Paket anzulegen: von "Build" und von "Deploy" (fuer
+        Zeilen ohne Paket) gemeinsam benutzt. Gibt den Paketordner zurueck.
     #>
     [CmdletBinding()]
     param(
@@ -148,8 +146,8 @@ function Build-AppPackage {
     }
     $null = New-ADTTemplate -Destination $PacketRoot -Name $AppNameCombined
 
-    # Auf die Vorlagen-Dateien warten, die gleich gebraucht werden - nicht pauschal 5 Sekunden
-    # (Messung 2026-10-11: 15 s bei drei Paketen, in denen nichts gewartet wurde).
+    # Auf die Vorlagen-Dateien warten, die gleich gebraucht werden - nicht pauschal mehrere Sekunden
+    # je Paket, die meist umsonst gewartet wuerden.
     $templateReady = $false
     foreach ($attempt in 1..150) {
         if ((Test-Path -LiteralPath "$SourcePath\Invoke-AppDeployToolkit.ps1") -and (Test-Path -LiteralPath "$SourcePath\Config\config.psd1")) { $templateReady = $true; break }
@@ -198,7 +196,7 @@ function Build-AppPackage {
         $creationdate = Get-Date -Format "yyyy-MM-dd"
         $psadtscript = Get-Content "$SourcePath\in\Invoke-AppDeployToolkit.ps1"
         $psadtscript -replace "AppVendor = ''","AppVendor = '$AppPublisher'" -replace "AppName = ''", "AppName = '$AppName'" -replace "AppVersion = ''", "AppVersion = '$AppVersion'" `
-            -replace "AppScriptDate = '2000-12-31'", "AppScriptDate = '$creationdate'" -replace "AppScriptAuthor = '<author name>'", "AppScriptAuthor = 'alexander@zarenko.net'" `
+            -replace "AppScriptDate = '2000-12-31'", "AppScriptDate = '$creationdate'" -replace "AppScriptAuthor = '<author name>'", "AppScriptAuthor = 'IntuneWin32Helper'" `
             | Out-File "$SourcePath\in\Invoke-AppDeployToolkit.ps1" -Encoding utf8 -Force
     }
     if($InstallCmdInternal){
@@ -235,7 +233,7 @@ function Build-AppPackage {
 
     # Dateien muss weiterhin ein Mensch bereitstellen - fuer eine
     # Nicht-WinGet-App gibt es keine Quelle, aus der das Tool sie holen
-    # koennte. Die Befehle dagegen leitet es jetzt selbst ab.
+    # koennte. Die Befehle dagegen leitet es selbst ab.
     if($AppVersion -ne "LatestAvailable"){
         Write-Host "ToDo: now add/copy all required files for setup, then press ENTER" -ForegroundColor Cyan
         explorer "$SourcePath\in\Files"

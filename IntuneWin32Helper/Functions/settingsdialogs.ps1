@@ -131,8 +131,6 @@ function Edit-SettingsDialog {
     # ZEILEN:
     # 0: packetRoot
     # 1: removeExistingPacketDirOnEachRun
-    # 2: Überschrift "Logo image conversion"
-    # 6: Hyperlink (Cloudinary)
     for ($i=0; $i -lt 2; $i++) { $r = New-Object Windows.Controls.RowDefinition; $r.Height = [Windows.GridLength]::Auto; $null = $generalGrid.RowDefinitions.Add($r) }
 
     # packetRoot (mit Browse)

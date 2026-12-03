@@ -47,9 +47,9 @@ function Get-TenantAppAssignmentInfo {
         Zuweisungen einer App - fuer die Rueckfrage vor dem Loeschen. Known = $false heisst: nicht
         sicher (kein Token, Graph-Fehler) - die Rueckfrage sagt dann "could not be read" statt "0".
 
-        Direkt ueber Graph, NICHT ueber Get-IntuneWin32AppAssignment: das Modul (1.5.0) meldete im
-        Feldtest (2026-10-10) fuer eine App mit einer "alle Benutzer"-Zuweisung KEINE Zuweisung,
-        waehrend Graph sie lieferte. Eine Rueckfrage vor dem Loeschen, die "0" sagt, obwohl es eine
+        Direkt ueber Graph, NICHT ueber Get-IntuneWin32AppAssignment: das Modul (1.5.0) meldet fuer
+        eine App mit einer "alle Benutzer"-Zuweisung unter Umstaenden KEINE Zuweisung, waehrend Graph
+        sie liefert. Eine Rueckfrage vor dem Loeschen, die "0" sagt, obwohl es eine
         gibt, ist schlimmer als keine Zahl. Das Token ist das des Moduls ($global:AuthenticationHeader,
         gesetzt von Connect-MSIntuneGraph).
     #>
@@ -102,8 +102,8 @@ function Remove-TenantWin32Apps {
 
         .DESCRIPTION
         Remove-IntuneWin32App wirft bei einem Fehler nicht, sondern warnt nur (Modulquelle 1.5.0:
-        catch -> Write-Warning). "Kommando lief durch" heisst also nicht "App ist weg" - im Feld
-        meldete ein erster Loeschversuch trotz 403 "gesendet". Darum liest diese Funktion die
+        catch -> Write-Warning). "Kommando lief durch" heisst also nicht "App ist weg" - auch ein
+        Loeschversuch mit 403 sieht von aussen wie "gesendet" aus. Darum liest diese Funktion die
         Tenant-Liste danach neu und meldet je App:
           Removed      die Id steht nicht mehr in der Liste
           StillListed  die Id steht noch drin (Detail: die Warnung des Moduls)
@@ -173,7 +173,7 @@ function Invoke-InventoryRetire {
         Loescht in Intune, nichts sonst: Definition (Apps.csv) und Paketordner bleiben. Die Ids
         kommen aus dem FRISCH gelesenen Tenant-Stand (Name und Version der Zeile), nie aus dem
         Fenster. Vor dem Loeschen steht die Rueckfrage mit jeder einzelnen App (Id, Datum, Inhalt,
-        Zuweisungen); die Zuweisungen werden mit geloescht, das ist beschlossen. Standardantwort der
+        Zuweisungen); die Zuweisungen werden bewusst mit geloescht. Standardantwort der
         Rueckfrage ist Nein. Scheitert das Lesen des Tenants, passiert nichts.
         -Ask ist die Rueckfrage (Text, Tasten) -> 'Yes' | 'No'; Tests ersetzen sie.
         Gibt $null zurueck, wenn nichts geloescht wurde, sonst die Ergebnisse je App.

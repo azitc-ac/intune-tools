@@ -4,10 +4,9 @@
 
 function Get-ImageExtensionFromUrl {
     <#
-        Die Endung einer Logo-URL, ohne Query und Fragment. Bisher galt
-        "endet nicht auf .png" als "ist webp" - ein .jpg oder eine URL mit ?v=2
-        landete dadurch im webp-Zweig und damit in einem Upload zu einem
-        Drittanbieter.
+        Die Endung einer Logo-URL, ohne Query und Fragment - ein .jpg oder eine
+        URL mit ?v=2 muss als das erkannt werden, was sie ist, und darf nicht
+        pauschal als "kein PNG" gelten.
     #>
     param([Parameter(Mandatory = $true)][AllowEmptyString()][string]$Url)
 
@@ -24,10 +23,9 @@ function Resize-IconFile {
         Normalisiert ein Logo auf ein Quadrat und schreibt es als PNG.
 
         .DESCRIPTION
-        Muster aus SCCMAppHelper. Ohne Normalisierung wanderten Logos in
-        Originalgroesse ins Paket - defaultlogo.png allein war 632 KB, und das
-        fuer jede App ohne eigenes Logo. Das Seitenverhaeltnis bleibt erhalten,
-        der Rest ist transparent.
+        Ohne Normalisierung wandern Logos in Originalgroesse ins Paket - bei
+        einem grossen Standardlogo fuer jede App ohne eigenes Logo erneut. Das
+        Seitenverhaeltnis bleibt erhalten, der Rest ist transparent.
 
         Laesst sich die Datei nicht oeffnen (fehlender Codec bei webp, svg,
         kaputte Datei), gibt die Funktion $false zurueck. Ist System.Drawing auf
@@ -50,15 +48,14 @@ function Resize-IconFile {
 
     # Nicht-terminierende Fehler hier terminierend machen, sonst laeuft ein
     # fehlgeschlagenes New-Object ungefangen weiter und die Ausnahme entkommt
-    # dem catch - genau so kam "The type initializer for '<Module>' threw an
-    # exception" aus dieser Funktion heraus.
+    # dem catch (z. B. "The type initializer for '<Module>' threw an exception").
     $ErrorActionPreference = 'Stop'
 
     $temp = $Destination + '.resize.tmp'
 
     # Probe in eigenem try: auf einer Maschine ohne benutzbares System.Drawing
     # (PowerShell 7 unter Linux) scheitert erst die Typinitialisierung, und dieser
-    # Fehler entkam einem catch weiter unten. Deshalb hier ein echter Mini-Aufruf.
+    # Fehler entkaeme einem catch weiter unten. Deshalb hier ein echter Mini-Aufruf.
     try {
         Add-Type -AssemblyName System.Drawing -ErrorAction Stop
         $probe = New-Object System.Drawing.Bitmap 1, 1
@@ -112,7 +109,7 @@ function Resize-IconFile {
 
 function Find-LogoFile {
     <#
-        Sucht ein Logo in Logos\, nach fallender Sicherheit (Muster aus SCCMAppHelper, Find-AppLogo):
+        Sucht ein Logo in Logos\, nach fallender Sicherheit:
           1. <AppName>.png                      genau
           2. <AppName ohne "(x64)" / Endversion>.png
           3. der laengste Logo-Name, mit dem der App-Name beginnt   ("7-Zip" fuer "7-Zip 26.02 (x64 edition)")
@@ -160,13 +157,9 @@ function Resolve-PackageLogo {
 
         .DESCRIPTION
         EIN Pfad fuer den ganzen Weg: vorhandenes Logo, Download, Normalisierung,
-        Rueckfall. Vorher lag das offen im Ablauf von createApps und konnte den
-        Paketbau abbrechen - eine Logo-URL, die nicht auf .png endete, ging in
-        einen Upload zu Cloudinary, und mit leeren Zugangsdaten (so wie in
-        config.sample.json) wirft PowerShell dort "Cannot bind argument ...
-        because it is an empty string".
+        Rueckfall. Ein Logo-Problem darf den Paketbau nie abbrechen.
 
-        Es wird nichts mehr zu Dritten hochgeladen. Ein Format, das sich lokal
+        Es wird nichts zu Dritten hochgeladen. Ein Format, das sich lokal
         nicht oeffnen laesst, fuehrt zum Standardlogo - ohne Logo ist eine App
         verteilbar, ohne Paket nicht.
 
@@ -188,9 +181,9 @@ function Resolve-PackageLogo {
 
     # Erst kopieren, dann normalisieren - in dieser Reihenfolge. Das Template
     # braucht die Datei; ob sie auch auf 256x256 gebracht werden konnte, ist
-    # zweitrangig. Vorher hing die Existenz am Umrechnen, und auf einer Maschine
-    # ohne benutzbares System.Drawing landete gar kein Logo im Paket - womit
-    # New-IntuneWin32AppIcon und damit das ganze Deployment gescheitert waere.
+    # zweitrangig. Haengt die Existenz am Umrechnen, landet auf einer Maschine
+    # ohne benutzbares System.Drawing gar kein Logo im Paket - womit
+    # New-IntuneWin32AppIcon und damit das ganze Deployment scheitern wuerde.
     $copyThenResize = {
         param([string]$Source)
         Copy-Item -LiteralPath $Source -Destination $target -Force

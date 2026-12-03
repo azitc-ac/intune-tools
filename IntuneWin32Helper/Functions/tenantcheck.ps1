@@ -2,7 +2,7 @@
     IntuneWin32Helper - Tenant-Zugriff pruefen
 
     "Hat die App-Registrierung, was das Tool braucht?" laesst sich vor dem ersten Deploy beantworten,
-    statt erst in dessen Mitte als 403 (Muster: Test-SiteConfiguration im SCCMAppHelper). Geprueft wird
+    statt erst in dessen Mitte als 403. Geprueft wird
     in dieser Reihenfolge, jeder Schritt setzt den vorigen voraus:
 
         1. Eintrag    name, appid (GUID) und clientSecret sind in der Konfiguration eingetragen

@@ -29,7 +29,7 @@ function Get-RequirementRuleChoices {
 
 function Get-EditHint {
     <#
-        Der Hinweis unter einem Feld, der dem aktuellen Wert FOLGT (Muster aus SCCMAppHelper): er sagt, was mit
+        Der Hinweis unter einem Feld, der dem aktuellen Wert FOLGT: er sagt, was mit
         genau diesem Wert passieren wird, nicht nur, wofuer das Feld da ist. Eine Funktion ohne Fenster, damit
         sie testbar ist. $Values: aktuelle Feldwerte (DisplayName, Version, ArpName, DetectionScript, MsiProductCode, logoURL).
         Gibt $null fuer ein Feld ohne lebenden Hinweis zurueck.
@@ -139,7 +139,7 @@ function Open-EditDialog {
 
         .DESCRIPTION
         Gibt die Werte als geordnetes Dictionary zurueck, bei Abbruch nichts.
-        Aufbau wie im SCCMAppHelper: oben die Fakten zur Zeile (nur lesen), darunter
+        Aufbau: oben die Fakten zur Zeile (nur lesen), darunter
         die Felder in Gruppen, Beschriftung links und Feld rechts. Jedes Feld hat das
         passende Steuerelement (Auswahlliste, Haken, mehrzeilig) und, wo es etwas zu
         erklaeren gibt, einen Hinweis darunter. Jedes Steuerelement traegt als
@@ -434,7 +434,7 @@ function Open-EditDialog {
     }
     & $syncHints
 
-    # --- Vorbelegung aus WinGet / MSI (verhalten wie bisher) ---
+    # --- Vorbelegung aus WinGet / MSI ---
     $wingetButton.Add_Click({
         try {
             $found = Show-WinGetSearchDialog

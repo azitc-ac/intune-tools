@@ -1,11 +1,9 @@
 ﻿# ============================================================================
 #  Hauptfenster: das Inventar ist der Ausgangspunkt
 #
-#  Muster aus SCCMAppHelper (Show-InventoryDialog). Pro App eine Zeile; links
-#  Definition und Paket, rechts die App im Tenant. Jede Aktion geht von dieser
-#  Liste aus - anlegen, bauen, verteilen. Die Kacheln "Create / Create and
-#  deploy / Deploy" und die beiden Auswahldialoge dahinter gibt es nicht mehr:
-#  sie zeigten je einen Ausschnitt desselben Zustands.
+#  Pro App eine Zeile; links Definition und Paket, rechts die App im Tenant.
+#  Jede Aktion geht von dieser Liste aus - anlegen, bauen, verteilen - weil
+#  getrennte Dialoge je nur einen Ausschnitt desselben Zustands zeigen wuerden.
 #
 #  Das Fenster fuehrt nichts aus. Es gibt die Aktion und die markierten Zeilen
 #  zurueck (Start-InventoryLoop arbeitet sie ab), damit die Konsole dort bleibt,
@@ -492,7 +490,7 @@ function Start-InventoryLoop {
         Das Tool: Inventar zeigen, Aktion abarbeiten, Inventar neu zeigen.
 
         .DESCRIPTION
-        Ersetzt die Startkacheln samt createApps und deployApps. Der Tenant wird
+        Der Tenant wird
         einmal am Anfang gewaehlt (bei genau einem konfigurierten gar nicht
         gefragt) und laesst sich im Fenster wechseln. Ohne Tenant laeuft das Tool
         weiter, die Intune-Spalte bleibt dann leer.

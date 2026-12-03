@@ -5,8 +5,8 @@
 function Show-WinGetSearchDialog {
     <#
         Waehlt ein Paket aus winget: vorn die kuratierte Liste (Config\catalog.json), dazu ein
-        Suchfeld, das den offiziellen Index durchsucht (wingetindex.ps1). Muster aus SCCMAppHelper
-        (Show-CatalogDialog). Gibt Name, Id, Version und Publisher des gewaehlten Pakets zurueck
+        Suchfeld, das den offiziellen Index durchsucht (wingetindex.ps1). Gibt Name, Id, Version
+        und Publisher des gewaehlten Pakets zurueck
         oder $null bei Abbruch.
 
         -OnSearch ersetzt die Suche (Tests); -Packages die kuratierte Liste.

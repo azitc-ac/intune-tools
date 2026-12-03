@@ -2,12 +2,12 @@
     "packetRoot":  "C:\\IntuneApps",
     "tenants":  [
                     {
-                        "appid":  "e99492cc-9a89-4b2c-b9ee-025348c049cb",
+                        "appid":  "00000000-0000-0000-0000-000000000000",
                         "name":  "xyz.onmicrosoft.com",
                         "clientSecret":  "some generated secret"
                     },
                     {
-                        "appid":  "b1688a8d-de90-4ce1-8652-029235a48194",
+                        "appid":  "11111111-1111-1111-1111-111111111111",
                         "name":  "other tenant 1",
                         "clientSecret":  "some generated secret"
                     }

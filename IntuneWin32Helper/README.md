@@ -6,8 +6,7 @@ See https://blog.zarenko.net/intune-apps-verteilen-leicht-gemacht/<br><br>
 
 ## The main window
 
-The tool starts with the inventory - there are no start tiles and no separate "create" and "publish"
-dialogs any more. One row per app, with the state of the three things that exist per app: **on the
+The tool starts with the inventory: one row per app, with the state of the three things that exist per app: **on the
 left** the definition and the package, **on the right** the app in the tenant. Everything is done from
 that list:
 
@@ -33,8 +32,7 @@ note is *created by this tool* (view *Intune only (created by this tool)*), an a
 **foreign** - made by hand, by another tool, or from the Enterprise App Catalog. Foreign apps are
 hidden in the default view (the status line says how many); *Foreign apps in Intune* and *Everything,
 incl. foreign apps* show them. A foreign app can never be retired from here - that protection sits in
-`Get-RetirePlan`, not only in the button. Apps the tool created before it wrote the note, and apps
-without a note, show up as foreign.
+`Get-RetirePlan`, not only in the button. Every app without the note shows up as foreign.
 
 The tenant is chosen once at the start (not asked at all when only one is configured) and can be
 switched in the window; a switch signs in again, because a token that is still valid for the
@@ -103,13 +101,12 @@ It deletes **apps in Intune**, which cannot be undone, so it works in a careful 
   app as `Removed`, `StillListed` (with the module's warning), `Failed` or `Unverified`.
 
 The definition in `Apps.csv` and the package folder stay, so the app can be published again - without its
-assignments. There is no "Rebuild" any more (build, delete, create anew): **Publish to Intune** brings an app up to date
+assignments. **Publish to Intune** brings an app up to date
 in place and keeps its assignments, so deleting is only for taking an app out.
 
 ### Publish decides before it uploads
 
-Earlier the generated `deploy.ps1` created a **new** app on every bulk run, even when the same app in
-the same version was already in Intune - every second run made duplicates. Now the tool decides
+Publishing never creates a second app with the same name and version. The tool decides
 first, on a fresh read of the tenant (the state shown in the window may be stale), and hands the
 decision to `deploy.ps1` (`-Mode New|Update`, `-UpdateAppId`). There is no "how exactly?" question: the state decides.
 
@@ -125,17 +122,15 @@ decision to `deploy.ps1` (`-Mode New|Update`, `-UpdateAppId`). There is no "how 
 detection rule, install and uninstall command, publisher and description (`Set-IntuneWin32App`) and the requirement
 rule (architecture, minimum OS: a direct Graph PATCH, `Set-TenantAppRequirement`, because the module's
 `Set-IntuneWin32App` does not accept the rule its own `New-IntuneWin32AppRequirementRule` builds). Name, version and
-the **assignments** stay. Field-tested in the test tenant: an app with an "all users / available" assignment, a changed
-definition (publisher, minimum OS, interactive) - after one publish publisher, commands and requirement were the new
-ones, the assignment was still there, and a second publish brought the old values back.
+the **assignments** stay.
 
 A dialog shows the plan - what is created, what is updated, what is skipped and why - and asks once: **Yes** or **No**
 (nothing happens). Publish does not build and does not renew anything: a row whose package must be built first is
-skipped with that reason. If the tenant cannot be read, nothing is published. Running `deploy.ps1` by hand still asks (`-Mode Ask`), as before.
+skipped with that reason. If the tenant cannot be read, nothing is published. Running `deploy.ps1` by hand asks (`-Mode Ask`).
 
 **Does the app in Intune match the definition?** `deploy.ps1` writes the note `Created by IntuneWin32Helper <version>; definition <stamp>`
 into the app, when it creates it and when it updates it; the inventory reads it back. Only a matching stamp is `up to date`. An app
-without a stamp (made by the old tool or by hand) or with another one shows `publish (updates the app in Intune)`: nobody has
+without a stamp (made by an older version of the tool or by hand) or with another one shows `publish (updates the app in Intune)`: nobody has
 checked that it is what the definition says, and one publish makes it so (assignments stay).
 
 **Does the package match the definition and the template?** `Build-AppPackage` stamps `deploy.ps1` with a short hash over the definition
@@ -154,7 +149,7 @@ itself (`Remove-AppPackages`) refuses on its own anything the tool did not make:
 `<Name> - <Version>`, a folder without `deploy.ps1`, and anything outside `packetRoot`. Use *Show: Package without definition* and select all to clean up in
 one go.
 
-**WinGet search.** *From WinGet...* in the editor opens a search dialog (pattern from SCCMAppHelper). The front
+**WinGet search.** *From WinGet...* in the editor opens a search dialog. The front
 page is the curated list `Config\catalog.json` (name and `packageId`); the search box looks up package id, name,
 moniker and publisher in the official winget index, which the tool keeps in `Config\winget-index\` (one download
 of `source.msix` from `cdn.winget.microsoft.com`, about 20 MB, refreshed once a day; the line under the list shows
@@ -179,7 +174,7 @@ empty fields. An engine that is not recognised gets `/S` as a guess, says so in 
 comment in the command; an MSI is zero-config (`SingleMSI`, no commands). The file name in the command is the name in
 `Files\`, so the installer has to go there under that name. OK checks name
 and version - also against duplicates - and stays open until they are right. The package name comes
-from `DisplayName`; the old `PackageName` column of `Apps.csv` is gone (it was never read) and drops out
+from `DisplayName`; a `PackageName` column from older versions of `Apps.csv` is not used and drops out
 of the file the next time the tool saves it.
 
 ### Templates stay inside the package
@@ -256,8 +251,8 @@ Five columns beyond the obvious ones:
 | `ArpName` | the `DisplayName` - the name under which the app appears in *Apps & features* |
 | `DetectionScript` | the detection script is generated from the template (see `ArpName`, or winget) |
 
-Both go into the app's requirement rule, so an ARM64 or x86 app and an app that needs a newer
-Windows no longer have to share one hard-coded rule. Values must be ones
+`Architecture` and `MinimumOS` go into the app's requirement rule, so an ARM64 or x86 app and an app that
+needs a newer Windows each get a rule of their own. Values must be ones
 `New-IntuneWin32AppRequirementRule` accepts.
 
 For a WinGet app (`LatestAvailable`), a single architecture (`arm64`, `x64`, `x86`) also becomes
@@ -269,9 +264,8 @@ which does not accept the option. Empty and mixed values (`x64x86`, `AllWithARM6
 example "close the running application first". Such a package gets `ServiceUI.exe` and runs
 without `-DeployMode Silent`. Everything else installs silently in session 0 and never touches the
 user's desktop. The reason for that default: through ServiceUI the setup runs **as SYSTEM in the
-user's session**, and a setup that starts its app when it is done (Greenshot does) leaves that app
-running as SYSTEM on the user's desktop - observed in the field on 2026-09-28/29. That risk remains
-for packages marked `Interactive`.
+user's session**, and a setup that starts its app when it is done leaves that app running as
+SYSTEM on the user's desktop. That risk remains for packages marked `Interactive`.
 
 `ArpName` is the search name for both the script detection and the derived uninstall command.
 Both use the **same** rule: an entry whose name *starts with* `ArpName`
@@ -330,11 +324,10 @@ update result in the template), or an unguarded delete in Intune (`Remove-Intune
 not default to No, the loop deleting directly), a fixed wait or a slow module query
 back in the build, a button whose state does not come from `Get-InventoryActionState` (check 46), a `Get-DeployPlan` with a "replace existing?" switch, an update branch in `deploy_template.ps1` that does not also update the detection rule, commands and requirement, or a `Write-DeployScript` call without the right `-DefinitionFingerprint` (check 47), or foreign Intune apps no longer protected from Remove from Intune (or the note that identifies the tool's
 own apps no longer written), the WinGet search not loaded at start, an unusable `Config\catalog.json`, the local index
-not excluded from git, a `[MessageBox]` anywhere (messages and questions go through `Show-ConfirmDialog`, which UI Automation can operate), a file in `Functions\` that neither the loader nor the start script loads, a function that two files define, a `STATUS.md` that lags behind `RELEASES.md` (every section there with "Nicht belegt" or an open box needs a `Quelle:` line, `Stand:` must not be older than the newest section), text that was read as Windows-1252 and saved again (doubled-up umlauts), or a second place that downloads the index, and a failure in the tenant / build / deploy / delete workflow that prints a bare
+not excluded from git, a `[MessageBox]` anywhere (messages and questions go through `Show-ConfirmDialog`, which UI Automation can operate), a file in `Functions\` that neither the loader nor the start script loads, a function that two files define, text that was read as Windows-1252 and saved again (doubled-up umlauts), or a second place that downloads the index, and a failure in the tenant / build / deploy / delete workflow that prints a bare
 `$_.Exception.Message` instead of going through `Format-ErrorDetail` (file and line of the failing call).
 
-Each check corresponds to a bug this tool already had, so re-introducing one turns the
-check red.
+Each check guards one specific failure mode, so re-introducing it turns the check red.
 
 The behaviour tests in `Tests\Test-*.ps1` run on their own and need no tenant:
 
@@ -347,9 +340,9 @@ The behaviour tests in `Tests\Test-*.ps1` run on their own and need no tenant:
 | `Test-LogoAndHints.ps1` | logo search by related name (exact, trimmed, word-prefix both ways, longest wins, `PDF` never takes `PDF24 Creator`, `defaultlogo` never a candidate), an explicit URL beats a guess, the live hints of the editor (Version, MsiProductCode, logoURL, ArpName), `Set-PsadtLogPath` (read-only file and folder, BOM kept, pattern missing = `$false`, and the pattern is still in the installed PSAppDeployToolkit template) |
 | `Test-WinGetIndex.ps1` | the local winget index with a real (small) SQLite database: update takes `index.db` out of the msix and counts the packages right (a one-row result must not fall apart into its columns), reads the schema as major.minor, a broken download keeps the working index, fetched only when missing or older than a day, search by id / name / moniker / publisher (also one hit, an apostrophe, newest version first, `0.10` before `0.9`), curated hits on top with the version from the index, fallback to the module, writing `catalog.json` |
 | `Test-WinGetDialog.ps1` | the search dialog through UI Automation: every control has an AutomationId, the curated list is the front page, Search / Return search, no hits and a failing search are reported, Remember writes the package into `catalog.json` (and says "already there"), Next returns name / id / version / publisher, Cancel nothing |
-| `Test-Prereqs.ps1` | `check-prereqs` finds the modules in the module path without the slow `Get-InstalledModule` query, checks once per process (every `deploy.ps1` ran it again), installs only what is missing |
+| `Test-Prereqs.ps1` | `check-prereqs` finds the modules in the module path without the slow `Get-InstalledModule` query, checks once per process (not again in every `deploy.ps1`), installs only what is missing |
 | `Test-IntuneOnly.ps1` | apps only in Intune get a row, the tool note tells "created by this tool" from "foreign" (one note in a duplicate is enough, a note without version counts), a defined app never gets a second row, foreign apps are never planned for Retire |
-| `Test-TenantRead.ps1` | the tenant list and the assignment count are read straight from Graph (the module's filtered list lagged behind new apps and its assignment cmdlet missed an "all users" assignment): all pages, Win32 and catalog apps only, an error or a missing token means "not read", not "empty" / "0" |
+| `Test-TenantRead.ps1` | the tenant list and the assignment count are read straight from Graph (the module's filtered list can lag behind new apps, and its assignment cmdlet can miss an "all users" assignment): all pages, Win32 and catalog apps only, an error or a missing token means "not read", not "empty" / "0" |
 | `Test-RemoveFromIntune.ps1` | only apps with the row's name **and** version from the fresh tenant are deleted (not another version, not what the window showed), the question names every app and its assignments, "No" and an unreadable tenant delete nothing, a delete that only warns is reported as `StillListed` and not as removed |
 | `Test-InventoryActionState.ps1` | which button is possible when, left to right: 20 row and selection states (definition only, package current / changed / unstamped / from an older template, in Intune once / twice / empty / other version / up to date, orphan, only in Intune, foreign app, nothing selected, several rows) with the expected state of all seven buttons - a package that must be built locks everything right of Build package, a current package locks Build package - and a disabled Build, Publish or Remove says why; `Get-BuildTargets` picks only the rows that need a build |
 | `Test-DefinitionFingerprint.ps1` | the definition stamp in the package: every field that goes into the package or the app changes it, custom columns, column order, spaces and the spelling of `true` do not, it is written into `deploy.ps1` and read back (an empty or unreplaced stamp reads as unknown, and does not swallow the next line), the inventory says current / changed / unknown / n/a |

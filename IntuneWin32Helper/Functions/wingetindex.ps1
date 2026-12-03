@@ -4,7 +4,7 @@
     Der winget-Client durchsucht GitHub nicht. Er laedt einen fertigen Index vom CDN von
     Microsoft - source.msix, ein Paket mit einer SQLite-Datenbank, die jede Paket-Id, jeden
     Namen, Moniker, jede Version und jeden Herausgeber des Community-Repositorys enthaelt -
-    und durchsucht den. Diese Datei macht dasselbe (Muster aus SCCMAppHelper, wingetindex.ps1).
+    und durchsucht den. Diese Datei macht dasselbe.
 
         https://cdn.winget.microsoft.com/cache/source.msix
             -> Public\index.db  (SQLite)

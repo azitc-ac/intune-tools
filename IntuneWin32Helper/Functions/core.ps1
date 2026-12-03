@@ -11,11 +11,10 @@ function Get-DialogSelection {
         .DESCRIPTION
         WPF-Methoden wie UIElementCollection.Add() geben den Einfuege-Index (int)
         zurueck. Wird dieser Wert in einer Funktion nicht unterdrueckt, landet er
-        im Ausgabestrom und vermischt sich mit dem eigentlichen Ergebnis - daher
-        die frueheren "$_ -isnot [int]"-Filter an den Aufrufstellen. Die Ursache
-        ist jetzt in den Dialogen selbst behoben ([void] vor jedem .Add());
-        diese Funktion ist die einzige Stelle, die das Ergebnis zusaetzlich
-        absichert, statt an jeder Aufrufstelle eigene Filter zu pflegen.
+        im Ausgabestrom und vermischt sich mit dem eigentlichen Ergebnis. Die
+        Dialoge unterdruecken das selbst ([void] vor jedem .Add()); diese
+        Funktion ist die einzige Stelle, die das Ergebnis zusaetzlich absichert,
+        statt an jeder Aufrufstelle eigene Filter zu pflegen.
     #>
     param($Value)
 
@@ -54,12 +53,12 @@ function Invoke-IntuneModuleCall {
         Get-IntuneWin32App und Update-IntuneWin32AppPackageFile kein Token,
         Get-IntuneWin32AppMetaData). Ein break ohne umschliessende Schleife sucht
         sich die naechste Schleife beim AUFRUFER - try/catch faengt es nicht:
-          - im deploy.ps1 lief der Guard "Upload FAILED" dadurch nie, und die
-            foreach-Schleife in createApps/deployApps endete stillschweigend -
-            die restlichen Apps des Stapels wurden nicht versucht, die
-            Zusammenfassung meldete "0 succeeded, 0 failed";
-          - in deployApps haette es die while-Schleife des Startskripts beendet
-            und damit das ganze Tool geschlossen.
+          - im deploy.ps1 liefe der Guard "Upload FAILED" dann nie, und die
+            foreach-Schleife eines Stapellaufs endete stillschweigend - die
+            restlichen Apps wuerden nicht versucht, die Zusammenfassung meldete
+            "0 succeeded, 0 failed";
+          - im Hauptprogramm wuerde es die while-Schleife des Startskripts
+            beenden und damit das ganze Tool schliessen.
         Die do/while($false)-Huelle hier faengt das break ab; ein so beendeter
         Aufruf wird zur Exception, die die Aufrufer schon behandeln.
 
@@ -69,10 +68,10 @@ function Invoke-IntuneModuleCall {
         - ToString() formatiert aber in der Kultur des Rechners. Unter de-DE
         ("28.09.2026 10:20:17 +00:00") wirft das ab dem 13. eines Monats, bis zum
         12. vertauscht es still Tag und Monat. Da Invoke-MSGraphOperation vor
-        JEDEM Graph-Aufruf Test-AccessToken ruft, scheiterte im Feld (2026-09-28,
-        Windows 11 de-DE) jeder Upload schon an der Abfrage vorhandener Apps.
-        1.4.4 rechnete kulturunabhaengig; check-prereqs installiert aber die
-        neueste Version.
+        JEDEM Graph-Aufruf Test-AccessToken ruft, scheitert auf einem deutschen
+        Windows ohne diese Huelle jeder Upload schon an der Abfrage vorhandener
+        Apps. check-prereqs installiert die neueste Modulversion, deshalb muss
+        das hier unabhaengig von der Modulversion abgefangen werden.
 
         .PARAMETER Operation
         Der Aufruf als Scriptblock, z.B. { Get-IntuneWin32App -DisplayName $n }.
@@ -141,7 +140,7 @@ function Get-ToolConfigPath {
 function Get-ToolConfig {
     <#
         Einziger Lesepfad fuer die Konfiguration. start-IntuneWin32Helper.ps1,
-        createApps und das erzeugte deploy.ps1 benutzen ausschliesslich diese
+        das Hauptfenster und das erzeugte deploy.ps1 benutzen ausschliesslich diese
         Funktion - sonst driften Pfad, Kodierung und das Anlegen der Datei.
     #>
     [CmdletBinding()]
@@ -180,8 +179,8 @@ function Start-ToolTranscript {
 }
 
 # Eine Fehlermeldung mit der Stelle, von der sie kommt. "Cannot validate argument" sagt nicht, welcher der vielen
-# Aufrufe eines Laufs sie ausgeloest hat; Datei und Zeile stehen im ErrorRecord und kosten nichts (Muster aus
-# SCCMAppHelper). Fehler aus dem Intune-Modul bleiben sonst anonym.
+# Aufrufe eines Laufs sie ausgeloest hat; Datei und Zeile stehen im ErrorRecord und kosten nichts.
+# Fehler aus dem Intune-Modul bleiben sonst anonym.
 function Format-ErrorDetail {
     param([Parameter(Mandatory = $true)]$ErrorRecord)
 
@@ -234,8 +233,8 @@ function Initialize-IntuneConnection {
         Waehlt den Ziel-Tenant und stellt die Anmeldung an Intune Graph sicher.
 
         .DESCRIPTION
-        Der EINZIGE Pfad fuer Tenant-Auswahl und Anmeldung: deployApps,
-        createApps und das erzeugte deploy.ps1 rufen ausschliesslich diese
+        Der EINZIGE Pfad fuer Tenant-Auswahl und Anmeldung: das Hauptfenster
+        (Connect-InventoryTenant) und das erzeugte deploy.ps1 rufen ausschliesslich diese
         Funktion. Ein Auswahldialog erscheint nur, wenn noch kein Tenant bekannt
         ist. Wird ein bereits gewaehlter Tenant uebergeben, laeuft auch eine
         noetige Neuanmeldung (abgelaufener Token) ohne Rueckfrage durch.
@@ -281,8 +280,8 @@ function Test-ModuleFolderPresent {
     <#
         Ob ein Modul in einem Ordner von $env:PSModulePath liegt (Ordner mit dem Modulnamen, darin eine
         .psd1 - direkt oder in einem Versionsordner). Ein paar Dateizugriffe statt einer Abfrage der
-        PowerShellGet-Registrierung: Get-InstalledModule brauchte im Messlauf 2,9 s, Get-Module
-        -ListAvailable 1,7 s, das hier wenige Millisekunden.
+        PowerShellGet-Registrierung: Get-InstalledModule und Get-Module -ListAvailable brauchen
+        Sekunden, das hier wenige Millisekunden.
     #>
     param([Parameter(Mandatory = $true)][string]$Name)
 
@@ -295,8 +294,8 @@ function Test-ModuleFolderPresent {
 }
 
 function check-prereqs{
-    # Einmal je Prozess: das Hauptprogramm prueft beim Start, jedes deploy.ps1 (laeuft im selben
-    # Prozess) rief es noch einmal auf - 1 bis 5 s je App ohne neuen Befund.
+    # Einmal je Prozess: das Hauptprogramm prueft beim Start; jedes deploy.ps1 laeuft im selben
+    # Prozess und braucht die Pruefung nicht erneut (sie kostet sonst Sekunden je App).
     if ($global:IntuneWin32HelperPrereqsChecked) { return }
 
     Write-Host "Checking required PowerShell modules"

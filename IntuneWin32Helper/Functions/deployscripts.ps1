@@ -27,8 +27,7 @@ function Get-TemplateFingerprint {
         vergleicht den Stempel gegen den aktuellen Stand und zeigt damit, welches
         Paket aus einer aelteren Vorlage stammt.
 
-        Ohne das ist "veraltet" nicht sichtbar. Genau daran hing die Entscheidung,
-        die Artefakte weiter im Paket zu lassen: unveraenderliche Pakete sind gut,
+        Ohne das ist "veraltet" nicht sichtbar: unveraenderliche Pakete sind gut,
         aber nur wenn man sieht, welche nachgezogen werden sollten.
 
         Gehasht wird der INHALT, nicht der Zeitstempel - ein Kopieren des Repos
@@ -165,12 +164,11 @@ function Get-ArpSearchName {
     <#
         Der Name, unter dem die App in der Programmliste (Uninstall-Schluessel)
         gesucht wird - fuer Erkennung UND Deinstallation. Apps.csv-Spalte
-        "ArpName"; leer heisst: wie DisplayName (das bisherige Verhalten).
+        "ArpName"; leer heisst: wie DisplayName (Standard).
 
-        Im Feld (2026-09-28/29) stimmten die beiden nicht immer ueberein: die
-        Test-Apps hiessen "IW32H-Feldtest ...", und VC++ heisst seit 14.50 in der
-        Programmliste "... v14 Redistributable" statt "2015-2022". Die Erkennung
-        musste von Hand angepasst werden.
+        Die beiden stimmen nicht immer ueberein: VC++ heisst seit 14.50 in der
+        Programmliste "... v14 Redistributable" statt "2015-2022". Ohne eigene
+        Spalte muesste die Erkennung dann von Hand angepasst werden.
     #>
     param(
         [Parameter(Mandatory = $true)][AllowEmptyString()][string]$DisplayName,
@@ -249,7 +247,7 @@ function Copy-DetectionScript {
         Legt ein fertiges Erkennungsskript als detection.ps1 in den Paketordner - der Gegenpart zu
         Write-DetectionScript (Vorlage). Build-AppPackage ist der einzige Aufrufer. Das Skript wird unveraendert
         kopiert (Bytes, Kodierung). Es muss existieren und sich parsen lassen: ein Skript mit Syntaxfehler
-        meldete in Intune immer "nicht installiert" und die App wuerde endlos neu installiert.
+        meldet in Intune immer "nicht installiert" und die App wuerde endlos neu installiert.
     #>
     [CmdletBinding()]
     param(
@@ -287,15 +285,12 @@ function Get-DeployCommandLine {
 
         .DESCRIPTION
         Standard (Apps.csv-Spalte "Interactive" leer): PSADT still in Session 0,
-        OHNE ServiceUI. Frueher lief JEDE App ueber
-          ServiceUi.exe -Process:Explorer.exe Invoke-AppDeployToolkit.exe ... -DeployMode Silent
-        ServiceUI holt den Prozess als SYSTEM in die Sitzung des Benutzers; mit
-        -DeployMode Silent zeigte PSADT dort aber ohnehin keinen Dialog. Uebrig
-        blieb nur das Risiko: Greenshots Setup startete die App nach der
-        Installation selbst - im Feld (2026-09-28/29) lief Greenshot.exe danach
-        als SYSTEM auf dem Desktop des Benutzers (Besitzer SYSTEM, Session 2,
-        von einer Admin-Sitzung bestaetigt). Ein SYSTEM-Prozess mit Dateidialogen
-        ist ein Weg zur Rechteausweitung.
+        OHNE ServiceUI. ServiceUI holt den Prozess als SYSTEM in die Sitzung des
+        Benutzers; mit -DeployMode Silent zeigt PSADT dort aber ohnehin keinen
+        Dialog. Uebrig bliebe nur das Risiko: startet ein Setup die App nach der
+        Installation selbst (z. B. Greenshot), laeuft sie danach als SYSTEM auf
+        dem Desktop des Benutzers. Ein SYSTEM-Prozess mit Dateidialogen ist ein
+        Weg zur Rechteausweitung.
 
         Interactive = true: ServiceUI plus PSADT ohne "Silent" (DeployMode Auto),
         damit Dialoge wie "App bitte schliessen" wirklich erscheinen. Das
@@ -341,9 +336,8 @@ function Write-DeployScript {
         [Parameter(Mandatory = $true)][string]$RootDir,
         [Parameter(Mandatory = $true)][AllowEmptyString()][string]$ToolVersion,
 
-        # Requirement Rule je App. Leer bedeutet die bisherigen Vorgaben
-        # x64 / W10_20H2 - bestehende Apps.csv-Zeilen ohne diese Spalten
-        # verhalten sich also unveraendert.
+        # Requirement Rule je App. Leer bedeutet die Vorgaben x64 / W10_20H2 -
+        # Apps.csv-Zeilen ohne diese Spalten bekommen also diese Standardwerte.
         [AllowEmptyString()][string]$Architecture = '',
         [AllowEmptyString()][string]$MinimumOS = '',
 
@@ -379,8 +373,7 @@ function Write-DeployScript {
 
 # ============================================================================
 #  Paketordner lesen
-#  Diese beiden Funktionen lagen INNERHALB von deployApps und waren dadurch
-#  nirgends sonst aufrufbar. Jetzt auf oberster Ebene, eine Quelle.
+#  Auf oberster Ebene, damit jeder Aufrufer dieselbe Quelle benutzt.
 # ============================================================================
 function Parse-AppFolderName {
     param(

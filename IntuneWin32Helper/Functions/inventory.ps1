@@ -6,7 +6,7 @@ function Test-IntuneAppHasContent {
     <#
         Hat ein Win32-App-Eintrag Inhalt? Ein fehlgeschlagener Upload hinterlaesst
         einen Eintrag mit publishingState "notPublished" und ohne
-        committedContentVersion (im Feld 2026-09-28: uploadState 0, size 0).
+        committedContentVersion (typisch: uploadState 0, size 0).
         Beide Felder liefert schon die Liste von Get-IntuneWin32App mit.
     #>
     param([Parameter(Mandatory = $true)]$App)
@@ -31,19 +31,17 @@ function Get-AppInventory {
         Eine Zeile pro App, mit dem Zustand aller drei Dinge, die es zu einer App gibt.
 
         .DESCRIPTION
-        Muster aus SCCMAppHelper. Drei Dinge existieren pro App, und die Aufgabe
-        des Werkzeugs ist es, sie in Deckung zu halten:
+        Drei Dinge existieren pro App, und die Aufgabe des Werkzeugs ist es, sie
+        in Deckung zu halten:
 
             Definition   eine Zeile in Apps.csv
             Paket        "<Name> - <Version>\" unter packetRoot, mit deploy.ps1
             App          ein Win32-App-Eintrag im Tenant
 
-        Bisher war nichts davon sichtbar: deployApps listete Ordner, die zufaellig
-        ein deploy.ps1 enthielten. Welche Definition kein Paket hat, welches Paket
-        nicht veroeffentlicht ist, welches aus einer aelteren Vorlage stammt und wo
-        dieselbe App mehrfach in Intune liegt - alles nicht erkennbar. Die
-        Geister-App nach einem fehlgeschlagenen Upload fiel deshalb nur im
-        Transcript auf.
+        Sichtbar werden muss: welche Definition kein Paket hat, welches Paket
+        nicht veroeffentlicht ist, welches aus einer aelteren Vorlage stammt und
+        wo dieselbe App mehrfach in Intune liegt. Sonst faellt z. B. eine
+        Geister-App nach einem fehlgeschlagenen Upload nur im Transcript auf.
 
         Reine Funktion ueber ihre Eingaben: der Tenant-Zustand wird
         hineingegeben, nicht hier geholt. Damit pruefbar ohne Tenant.
@@ -71,8 +69,8 @@ function Get-AppInventory {
     # Version (displayVersion): dieselbe App in zwei Versionen sind zwei Zeilen und keine Dublette -
     # das Tool legt jede Version als eigene App an. Mehr als eine App mit Name und Version ist
     # bemerkenswert: so sehen Dubletten aus. Getrennt gezaehlt werden Eintraege OHNE Inhalt - das
-    # hinterlaesst ein fehlgeschlagener Upload (Geister-App). Frueher zaehlten sie einfach als
-    # "yes", und das Inventar meldete im Feld "up to date" fuer eine App, die nie verteilt werden kann.
+    # hinterlaesst ein fehlgeschlagener Upload (Geister-App). Zaehlten sie als "yes", meldete das
+    # Inventar "up to date" fuer eine App, die nie verteilt werden kann.
     $intuneByName = @{}
     $intuneChecked = ($null -ne $IntuneApps)
     if ($intuneChecked) {
@@ -231,7 +229,7 @@ function Get-AppInventory {
             $row.Next = 'build package, then publish'
         }
         elseif ($emptyCount -gt 0) {
-            # Zuerst: ein inhaltsloser Eintrag verdeckt sonst jeden anderen Befund.
+            # Zuerst: ein inhaltsloser Eintrag verdeckt sonst jeden anderen Zustand.
             $row.Next = 'remove the entry without content in Intune'
         }
         elseif ($row.IntuneOnly) {

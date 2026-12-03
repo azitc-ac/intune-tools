@@ -62,8 +62,8 @@ function Save-AppsCsv {
     $columns = @(Get-AppsCsvColumns -Definitions $Rows)
 
     # Stabil sortieren: Sort-Object ist unter 5.1 nicht stabil, und ein zweiter Sortierschluessel
-    # (Version) vertauschte Zeilen gleichen Namens bei jedem Speichern - die Datei zeigte
-    # Aenderungen, die keine sind. Gleiche Namen behalten ihre Reihenfolge.
+    # (Version) vertauscht sonst Zeilen gleichen Namens bei jedem Speichern - die Datei zeigt
+    # dann Aenderungen, die keine sind. Gleiche Namen behalten ihre Reihenfolge.
     $position = 0
     $ordered = @(@($Rows) | ForEach-Object { [pscustomobject]@{ Row = $_; Position = $position++ } } | Sort-Object { [string]$_.Row.DisplayName }, Position | ForEach-Object {
         $row = $_.Row

@@ -10,9 +10,9 @@ function Read-TenantWin32Apps {
         leer; das Inventar ist auch ohne Tenant brauchbar.
 
         Direkt ueber Graph, NICHT ueber Get-IntuneWin32App: dessen Liste (Filter isof(win32LobApp))
-        fuehrte im Feldtest (2026-10-10) eine gerade angelegte App erst nach 40 bis 120 Sekunden -
-        die einfache Liste (ohne Filter) schon nach wenigen. In dieser Luecke sah ein zweiter Deploy
-        "nicht in Intune" und haette eine Dublette angelegt. Die Objekte haben dieselben Eigenschaften
+        fuehrt eine gerade angelegte App unter Umstaenden erst nach ein bis zwei Minuten - die einfache
+        Liste (ohne Filter) schon nach wenigen Sekunden. In dieser Luecke saehe ein zweiter Deploy
+        "nicht in Intune" und wuerde eine Dublette anlegen. Die Objekte haben dieselben Eigenschaften
         wie die des Moduls (Graph-Namen: id, displayName, displayVersion, committedContentVersion, ...).
         Das Token ist das des Moduls ($global:AuthenticationHeader).
     #>
@@ -24,7 +24,7 @@ function Read-TenantWin32Apps {
         $header = $global:AuthenticationHeader
         if (-not $header) { throw 'not signed in to Intune Graph' }
         # Wie der Filter isof(win32LobApp) des Moduls: auch abgeleitete Typen (win32CatalogApp = Enterprise App Catalog;
-        # Feldfund 2026-10-10: ein reiner Vergleich auf win32LobApp liess dort 'Remote Help' aus der Liste fallen).
+        # ein reiner Vergleich auf win32LobApp liesse z. B. 'Remote Help' aus dem Katalog aus der Liste fallen).
         $win32Types = @('#microsoft.graph.win32LobApp', '#microsoft.graph.win32CatalogApp')
         $apps = @()
         $uri = 'https://graph.microsoft.com/beta/deviceAppManagement/mobileApps?$top=500'
@@ -101,7 +101,7 @@ function Connect-InventoryTenant {
 function Invoke-PackageDeploy {
     <#
         Verteilt Pakete nach Intune: ruft das deploy.ps1 jedes Pakets mit dem Tenant und der Entscheidung des
-        Plans auf. Stand frueher als Rumpf in deployApps.
+        Plans auf.
     #>
     [CmdletBinding()]
     param(
@@ -168,9 +168,9 @@ function Get-DeployPlan {
                   (BuildReason: kein Paket, Definition geaendert, Paket aus aelterer Vorlage - sonst ginge ein alter
                   Stand nach Intune). Publish baut und erneuert nichts: der Weg ist Definition, Build package, Publish.
 
-        Wozu: das erzeugte deploy.ps1 legte im Bulk-Lauf IMMER eine neue App an, auch wenn dieselbe App in
-        derselben Version schon in Intune lag - jeder zweite Lauf erzeugte Dubletten. Jetzt entscheidet das
-        Tool vorher, und das deploy.ps1 bekommt die Entscheidung mit (-Mode New|Update).
+        Wozu: ohne Plan legte das erzeugte deploy.ps1 im Bulk-Lauf IMMER eine neue App an, auch wenn dieselbe
+        App in derselben Version schon in Intune liegt - jeder weitere Lauf erzeugte Dubletten. Deshalb
+        entscheidet das Tool vorher, und das deploy.ps1 bekommt die Entscheidung mit (-Mode New|Update).
 
         Eine Zeile, deren Intune-Zustand nicht gelesen wurde, wird nicht geplant -
         "nicht nachgesehen" darf nicht wie "gibt es nicht" aussehen.

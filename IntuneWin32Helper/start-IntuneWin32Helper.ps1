@@ -1,10 +1,9 @@
 ﻿$rootDir = $PSScriptRoot
 # Ohne $PSScriptRoot (markierter Code in der ISE) das aktuelle Verzeichnis nehmen -
-# kein fest verdrahteter Pfad eines einzelnen Rechners. Muster aus SCCMAppHelper.
+# kein fest verdrahteter Pfad eines einzelnen Rechners.
 if (-not $rootDir) { $rootDir = (Get-Location).Path }
 
-# Die Version steht in VERSION, eine Zeile. Der pre-commit-Hook (.githooks des
-# Repos) hebt ihre letzte Zahl bei jedem Commit. Sie landet im Fenstertitel UND
+# Die Version steht in VERSION, eine Zeile. Sie landet im Fenstertitel UND
 # als Vermerk an jeder erzeugten App in Intune - dort sagt sie also, welcher
 # Build die App gebaut hat. Der Wert hier ist nur der Notnagel, falls die Datei
 # fehlt.
@@ -38,6 +37,5 @@ Add-Type -AssemblyName System.Windows.Forms    | Out-Null
 
 # Das Inventar ist der Ausgangspunkt: eine Zeile pro App, links Definition und
 # Paket, rechts der Tenant. Anlegen, bauen und verteilen gehen von dort aus.
-# Die Startkacheln und die Auswahldialoge dahinter gibt es nicht mehr.
 Start-InventoryLoop -RootDir $rootDir -ToolVersion $toolVersion
 Stop-Transcript
