@@ -47,7 +47,7 @@ foreach ($f in Get-ChildItem -Path $here -Filter *.ps1) {
 }
 
 # No function of the tool may carry the name of a command or alias of Microsoft.Graph.Authentication:
-# an alias wins over a function once the module is loaded ("Connect-Graph" broke "Reconnect" this way).
+# an alias wins over a function once the module is loaded (a function "Connect-Graph" would make "Reconnect" call Connect-MgGraph).
 # Names from the module manifest (msgraph-sdk-powershell, src/Authentication/.../Microsoft.Graph.Authentication.psd1).
 $graphModuleNames = @(
     'Connect-MgGraph', 'Disconnect-MgGraph', 'Get-MgContext', 'Invoke-MgGraphRequest', 'Add-MgEnvironment',
@@ -87,8 +87,8 @@ $cut    = $main.IndexOf($marker)
 Assert ($cut -gt 0) 'marker line for the GUI-free part exists'
 . ([scriptblock]::Create($main.Substring(0, $cut))) -Language en
 
-# PowerShell variable names ignore case: a test variable $l overwrote the tool's $L (and $b/$B, $lastSent/$LastSent
-# before). No variable of this test may differ from a tool variable only in case.
+# PowerShell variable names ignore case: a test variable $l would overwrite the tool's $L (likewise $b/$B,
+# $lastSent/$LastSent). No variable of this test may differ from a tool variable only in case.
 # Tool side: script-scope variables of the part the test loads - top level (not inside a function or a
 # script block) or written as $script:x
 function Test-InFunction($n) { for ($p = $n.Parent; $p; $p = $p.Parent) { if ($p -is [System.Management.Automation.Language.FunctionDefinitionAst] -or $p -is [System.Management.Automation.Language.ScriptBlockExpressionAst]) { return $true } }; return $false }
@@ -160,7 +160,7 @@ Assert ($st.Exclude -eq $true -and $st.Intent -eq 'available' -and $st.Assignmen
 $stAU = ConvertTo-AssignmentState (Find-AssignmentForSelection $assignments $selAU)
 Assert ($stAU.Exclude -eq $false -and $stAU.FilterId -eq 'f-1' -and $stAU.FilterType -eq 'include') 'state keeps the filter'
 
-# Any collection type: a List[object] once made @($x) throw "Argument types do not match"
+# Any collection type: @($x) on a List[object] can throw "Argument types do not match"
 $list = New-Object System.Collections.Generic.List[object]
 foreach ($x in $assignments) { $list.Add($x) }
 $hit = $null; try { $hit = Find-AssignmentForSelection $list $selG1 } catch { }
@@ -309,7 +309,7 @@ foreach ($src in $cats['appProtection'].Sources) {
 $itemAp = ConvertTo-Item @{ id = 'ap1'; displayName = 'iOS MAM'; '@odata.type' = '#microsoft.graph.iosManagedAppProtection' } $cats['appProtection'] $cats['appProtection'].Sources[0]
 Assert ($itemAp.AssignPath -eq 'deviceAppManagement/iosManagedAppProtections/ap1/assignments' -and $itemAp.AssignAction -eq 'deviceAppManagement/iosManagedAppProtections/ap1/assign') 'app protection item: read and write per platform collection'
 Assert (($itemAp.Platforms -join ',') -eq 'iOS' -and $itemAp.UsersOnly) 'app protection item: platform iOS, users only'
-# measured live: with $select, Graph sends no @odata.type for these collections - the source's type is used
+# with $select, Graph sends no @odata.type for these collections - the source's type is used
 $apNoType = @(foreach ($src in $cats['appProtection'].Sources) { ConvertTo-Item @{ id = 'x'; displayName = 'P' } $cats['appProtection'] $src })
 Assert ((($apNoType | ForEach-Object { $_.Platforms -join '' }) -join ',') -eq 'iOS,Android,Windows') 'app protection without @odata.type: platform from the collection'
 Assert ((($apNoType | ForEach-Object { $_.Type }) -join ',') -eq 'iosManagedAppProtection,androidManagedAppProtection,windowsManagedAppProtection') 'app protection without @odata.type: type from the collection'
@@ -318,7 +318,7 @@ Assert ($psNoType.Type -eq 'policySet' -and ($psNoType.Platforms -join '') -eq '
 Assert (($cats['appProtection'].Sources[1].List) -eq 'deviceAppManagement/androidManagedAppProtections?$select=id,displayName') 'app protection list path built correctly'
 # phase 3: policy sets - assigned one by one like apps, no intent
 Assert ($cats.Contains('policySets') -and $cats['policySets'].Sources[0].Write -eq 'Replace' -and $cats['policySets'].Sources[0].AssignAction -eq 'deviceAppManagement/policySets/{0}/update' -and $cats['policySets'].Sources[0].ReadVia -eq 'Expand' -and $cats['policySets'].Sources[0].AssignmentType -eq '#microsoft.graph.policySetAssignment') 'policy sets: read via $expand, complete list through /update (live-verified)'
-# live-verified write paths (2026-09): the documented POST .../assignments has no route for these
+# live-verified write paths: the documented POST .../assignments has no route for these
 Assert ($cats['compliance'].Sources[0].Write -eq 'Replace' -and $cats['compliance'].Sources[0].AssignAction -eq 'deviceManagement/deviceCompliancePolicies/{0}/assign') 'compliance: /assign (live-verified)'
 Assert (@($cats['appConfig'].Sources | Where-Object { $_.List -like 'deviceAppManagement/mobileAppConfigurations*' -and $_.Write -eq 'Replace' -and $_.AssignAction -eq 'deviceAppManagement/mobileAppConfigurations/{0}/assign' }).Count -eq 1) 'device app configuration: /assign (live-verified)'
 Assert (@($cats['config'].Sources | Where-Object { $_.List -like 'deviceManagement/deviceConfigurations*' -and $_.Write -eq 'Single' }).Count -eq 1) 'device configurations: single writes (live-verified)'
@@ -345,7 +345,7 @@ Assert ((P 'macOSLobApp') -eq 'macOS' -and (P 'macOsVppApp') -eq 'macOS') 'platf
 Assert ((P 'macOSGeneralDeviceConfiguration') -eq 'macOS') 'platform: macOS configuration (not iOS)'
 Assert ((P 'androidManagedStoreApp') -eq 'Android' -and (P 'aospDeviceOwnerDeviceConfiguration') -eq 'Android') 'platform: Android'
 Assert ((P 'win32LobApp') -eq 'Windows' -and (P 'windows10GeneralConfiguration') -eq 'Windows') 'platform: Windows'
-# Every concrete Windows app type of the Graph beta mobileApp hierarchy (winGetApp once fell through to '*')
+# Every concrete Windows app type of the Graph beta mobileApp hierarchy (none may fall through to '*')
 foreach ($wt in 'winGetApp', 'win32CatalogApp', 'win32LobApp', 'windowsMicrosoftEdgeApp', 'microsoftStoreForBusinessApp', 'officeSuiteApp',
                 'windowsUniversalAppX', 'windowsAppX', 'windowsMobileMSI', 'windowsWebApp', 'windowsStoreApp') {
     Assert ((P $wt) -eq 'Windows') "platform: $wt is Windows"
@@ -492,7 +492,7 @@ try { Invoke-ItemWrite -Item $itemDc -Operation $opC -Selection $selG1 -VppDevic
 $restorePost = @(Get-Calls 'POST')
 Assert ($err -and $err -like "*$($L.Restored)*" -and $restorePost.Count -eq 2 -and ($restorePost[1].Body | ConvertFrom-Json).target.'@odata.type' -eq '#microsoft.graph.groupAssignmentTarget') 'write Single/change: failed POST -> old assignment restored and reported'
 
-# ---- eventually consistent objects (MAM, measured live): stable read, retry, wait for the result ----
+# ---- eventually consistent objects (MAM): stable read, retry, wait for the result ----
 $script:slept = 0
 $script:Sleep = { param($s) $script:slept += $s }
 $srcAp  = $cats['appProtection'].Sources[0]
@@ -554,9 +554,9 @@ $script:LastSent = @{}
 $fin = Wait-ItemState $itemEv $selG1 (S '' $true) -MaxSeconds 20
 Assert ($script:slept -eq 20 -and -not $fin.Pending -and -not (Test-StateMatches (ConvertTo-AssignmentState (Find-AssignmentForSelection $fin.List $selG1) $false) (S '' $true))) 'wait: without a sent list, gives up after the limit and reports the real state'
 
-# the sent list wins (measured live: two stale reads in a row happen for minutes after an exclusion change)
+# the sent list wins (two stale reads in a row can happen for minutes after an exclusion change)
 $script:LastSent = @{}
-$script:clock = [datetime]'2026-09-24T12:00:00'
+$script:clock = [datetime]'2024-01-15T12:00:00'
 $script:Now = { $script:clock }
 $script:responses = [ordered]@{
     '*/iosManagedAppProtections/ev1/assignments' = @{ value = @($aC) }      # stale: the exclusion of G1 is missing
@@ -585,7 +585,7 @@ $script:Sleep = { param($s) Start-Sleep -Seconds $s }
 Remove-Item Function:\Invoke-MgGraphRequest
 #endregion
 
-#region Assembly conflict (user report: "Method not found: ...AzureIdentityAccessTokenProvider..ctor")
+#region Assembly conflict ("Method not found: ...AzureIdentityAccessTokenProvider..ctor")
 $mm  = [System.MissingMethodException]::new("Methode nicht gefunden: 'Void Microsoft.Graph.Authentication.AzureIdentityAccessTokenProvider..ctor(...)'.")
 $erC = [System.Management.Automation.ErrorRecord]::new($mm, 'x', 'NotSpecified', $null)
 $erW = [System.Management.Automation.ErrorRecord]::new([System.Exception]::new('outer', $mm), 'x', 'NotSpecified', $null)
@@ -608,7 +608,7 @@ Assert ((Get-GraphErrorText $erW) -match 'Get-InstalledModule') 'conflict: found
 Assert ((Get-GraphErrorText $erN) -eq 'Forbidden') 'conflict: ordinary errors stay unchanged'
 Remove-Item Function:\Get-Module
 Assert ((Get-GraphAssemblyReport @(& $script:LoadedAssemblies)) -is [array]) 'conflict: the report also runs against the real process'
-# The user's machine (Graph 2.40, Windows PowerShell 5.1): Azure.Core 1.50.0 from the GAC next to the module's 1.51.1
+# Typical case (Graph 2.40, Windows PowerShell 5.1): Azure.Core 1.50.0 from the GAC next to the module's 1.51.1
 $mb = 'C:\Users\u\Documents\WindowsPowerShell\Modules\Microsoft.Graph.Authentication\2.40.0'
 $asmUser = @(
     [PSCustomObject]@{ Name = 'Azure.Core'; Version = '1.50.0.0'; Location = 'C:\Windows\Microsoft.Net\assembly\GAC_MSIL\Azure.Core\v4.0_1.50.0.0__92742159e12e44c8\Azure.Core.dll' }

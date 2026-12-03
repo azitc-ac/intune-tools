@@ -306,17 +306,17 @@ function New-Source {
     #   TypeName       shown as type instead of the @odata.type (settings catalog has one type)
     #   ReadVia        Collection = GET ItemPath/assignments; Expand = GET ItemPath?$expand=assignments
     #                  (policy sets have no assignments collection to GET)
-    # Write modes and paths are the ones that worked against a live tenant (2026-09), which differ from
-    # the documentation for compliance, app configuration, app protection and policy sets.
+    # Write modes and paths are the ones Intune accepts; for compliance, app configuration, app protection
+    # and policy sets they differ from the documentation.
     param([string]$List, [string]$ItemPath, [string]$Write, [string]$AssignmentType,
           [string]$AssignAction = '', [string]$NameProp = 'displayName', [bool]$UsersOnly = $false, [string]$TypeName = '',
           [ValidateSet('Collection', 'Expand')][string]$ReadVia = 'Collection', [bool]$Eventual = $false,
           [string]$DefaultType = '')
-    #   DefaultType    type when Graph sends no @odata.type (a $select on a collection of one type, measured
-    #                  live for app protection and policy sets) - also drives the platform
+    #   DefaultType    type when Graph sends no @odata.type (a $select on a collection of one type, as for
+    #                  app protection and policy sets) - also drives the platform
     #   Eventual       reads lag behind writes and may flip between old and new for 20 s and more, writes
-    #                  shortly after a change fail with ConditionNotMet / ResourceNotFound (MAM, measured
-    #                  live): read until stable, retry the write, wait for the result
+    #                  shortly after a change fail with ConditionNotMet / ResourceNotFound (MAM):
+    #                  read until stable, retry the write, wait for the result
     [PSCustomObject]@{
         List = $List; ItemPath = $ItemPath; Write = $Write; AssignmentType = $AssignmentType
         AssignAction = $AssignAction; NameProp = $NameProp; UsersOnly = $UsersOnly; TypeName = $TypeName; ReadVia = $ReadVia
@@ -758,7 +758,7 @@ function Get-DuplicateAssemblies {
 function Get-GacConflict {
     # "Name Version" of every assembly that is loaded twice and one of whose copies comes from the GAC. Windows
     # PowerShell 5.1 takes the GAC copy whenever a DLL asks for exactly that version, the module loads its own
-    # copy for the others - two incompatible copies of e.g. Azure.Core (user report: 1.50.0 from the GAC,
+    # copy for the others - two incompatible copies of e.g. Azure.Core (1.50.0 from the GAC next to
     # 1.51.1 from Graph 2.40). PowerShell 7 has no GAC.
     param([object[]]$Assemblies)
     $twice = @(Get-DuplicateAssemblies $Assemblies)
@@ -899,7 +899,7 @@ function Invoke-GraphPaged {
 
 function Connect-GaaGraph {
     # not "Connect-Graph": Microsoft.Graph.Authentication exports that as an alias of Connect-MgGraph, and
-    # an alias wins over a function - after the module is loaded, "Reconnect" called Connect-MgGraph
+    # an alias wins over a function - once the module is loaded, "Reconnect" would call Connect-MgGraph
     param([bool]$WithFilterNames = $false, [bool]$WithConfig = $false)
     if (-not (Get-Module -ListAvailable -Name Microsoft.Graph.Authentication)) { throw $L.ModuleMissing }
     Import-Module Microsoft.Graph.Authentication -ErrorAction Stop
@@ -954,7 +954,7 @@ function Get-ItemAssignments {
 
 $script:Sleep       = { param([int]$Seconds) Start-Sleep -Seconds $Seconds }   # replaced by the tests
 $script:PollSeconds = 5
-# MAM (measured live): after /assign, exclusions show up only now and then for minutes - even two reads in
+# MAM: after /assign, exclusions show up only now and then for minutes - even two reads in
 # a row can both be stale. For these objects the list the tool itself sent last is the truth for
 # $script:SentTrustMinutes: the next write builds on it, loading and read-back show it.
 $script:LastSent         = @{}   # item key -> @{ Time; List }
@@ -1163,8 +1163,7 @@ function Test-HasScope {
 #endregion
 
 #region Tool version
-# Die Version steht in VERSION, eine Zeile; der pre-commit-Hook des Repos hebt
-# ihre letzte Zahl bei jedem Commit. Sie gehoert in den Fenstertitel, damit an
+# Die Version steht in VERSION, eine Zeile. Sie gehoert in den Fenstertitel, damit an
 # einem Screenshot ablesbar ist, welcher Build lief. Fehlt die Datei - etwa weil
 # das Skript aus einer Auswahl heraus laeuft - bleibt der Titel ohne Version.
 $script:ToolVersion = ''
@@ -1176,8 +1175,8 @@ if ($PSScriptRoot) {
 }
 
 <#
-    Die einzige Stelle, die den Fenstertitel setzt. Vorher geschah das an drei
-    Stellen; eine davon haette die Version sonst irgendwann nicht mehr getragen.
+    Die einzige Stelle, die den Fenstertitel setzt - so traegt jeder Titel die
+    Version.
 #>
 function Set-FormTitle {
     param([Parameter(Mandatory = $true)][AllowEmptyString()][string]$Text)

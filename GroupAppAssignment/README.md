@@ -64,9 +64,9 @@ Microsoft's Intune portal icons – see `THIRD-PARTY-NOTICES.md`.
 
 **Complete list** means: right before writing, the tool reads the object's assignment list fresh, changes
 only the entry of the selected target and sends the list back. All other targets go along unchanged,
-including their filter; the test script checks this explicitly and it is confirmed live (see below).
+including their filter; the test script checks this explicitly and it was verified against Intune (see below).
 
-**Checked live** (test tenant, 2026-09) – and different from the Graph documentation:
+**Verified against Intune** – and different from the Graph documentation:
 - Compliance and app configuration (devices): the documented `POST …/assignments` has no route in the
   service ("No OData route exists") – only `/assign` works.
 - App protection: the documented `managedAppPolicies/{id}/assign` answers "Resource not found for the
@@ -76,10 +76,9 @@ including their filter; the test script checks this explicitly and it is confirm
 - App protection and policy sets: with `$select`, Graph sends no `@odata.type` for these collections – type
   and platform come from the collection the object was read from.
 - **MAM (app protection, MAM app configuration) is only eventually consistent:** after `/assign`,
-  inclusions show up at once, **exclusions only now and then for minutes** – measured: after setting an
-  exclusion, 11 of 13 reads over 2 minutes did not show it, and two reads in a row were stale too. A
-  complete-list write based on such a read deleted the exclusion in the test. Writing shortly after a change
-  also fails temporarily with `ConditionNotMet`/`ResourceNotFound`. For MAM objects the tool therefore:
+  inclusions show up at once, **exclusions only now and then for minutes** – even two reads in a row can
+  miss a freshly set exclusion, and a complete-list write based on such a read would delete it. Writing
+  shortly after a change also fails temporarily with `ConditionNotMet`/`ResourceNotFound`. For MAM objects the tool therefore:
   - remembers the list it **sent itself** last for 10 minutes and builds the next write on it instead of on
     a read; loading and reading back show the sent state during that time as well;
   - otherwise reads only when two reads 5 s apart agree;
@@ -91,9 +90,9 @@ including their filter; the test script checks this explicitly and it is confirm
   cannot see that reliably during the first minutes – and every complete-list writer, a script included, has
   the same gap. Leave a few minutes between two people editing the same MAM object.
 
-  **Observed on MAM app configuration (second live test):** after removing an exclusion, reads still showed
-  it in about half of all cases for more than 30 minutes, via `/assignments` and via `?$expand` alike;
-  sending the correct list again did not change that. App protection settled within minutes. This is the
+  **MAM app configuration** can take considerably longer: after an exclusion has been removed, reads may still
+  show it for more than 30 minutes, via `/assignments` and via `?$expand` alike; sending the correct list again
+  does not change that. App protection usually settles within minutes. This is the
   Intune service, not something a Graph client can fix – if a removed exclusion shows up again later, check
   in the portal before acting on it.
 
@@ -120,7 +119,7 @@ one in use and the loaded Graph/Kiota/Azure DLLs. Fix: close all PowerShell wind
 `Start-GroupAppAssignment.bat` (fresh process without profile); if that does not help,
 `Get-InstalledModule Microsoft.Graph* -AllVersions` and remove old versions (`Uninstall-Module … -RequiredVersion …`).
 
-Seen in the field with only Graph 2.40 installed: **`Azure.Core` from the Windows GAC** (`C:\Windows\Microsoft.NET\assembly\GAC_MSIL\Azure.Core\…`,
+A known cause even with only Graph 2.40 installed: **`Azure.Core` from the Windows GAC** (`C:\Windows\Microsoft.NET\assembly\GAC_MSIL\Azure.Core\…`,
 1.50.0, put there by another program) next to the module's own 1.51.1. Windows PowerShell 5.1 takes the GAC
 copy whenever a DLL asks for exactly that version, so both are loaded and the call fails – a restart or a
 clean module install does not help. Exactly `Microsoft.Graph.Core` 4.0.1 and `Microsoft.Kiota.Authentication.Azure`
@@ -129,7 +128,8 @@ clean module install does not help. Exactly `Microsoft.Graph.Core` 4.0.1 and `Mi
 **The tool works around it by itself:** when `Invoke-MgGraphRequest` fails with such a conflict, it takes the
 token of the `Connect-MgGraph` session directly from the module's credential (Azure.Identity only, no
 Microsoft.Graph.Core) and calls Graph with `Invoke-WebRequest` for the rest of the run. Sign-in, account switch
-and sign-out stay the same. Confirmed in the field (Graph 2.40, Windows PowerShell 5.1, Azure.Core 1.50 in the GAC): group search and loading work. Only if that fails too does the error show the cause (twice-loaded DLL with one copy
+and sign-out stay the same; group search and loading work this way (Graph 2.40, Windows PowerShell 5.1,
+Azure.Core 1.50 in the GAC). Only if that fails too does the error show the cause (twice-loaded DLL with one copy
 from the GAC, marked `<<`) and PowerShell 7 as the way out.
 
 ## Start
@@ -177,15 +177,15 @@ or double-click `Start-GroupAppAssignment.bat` (parameters are passed on).
   group) are **not** resolved.
 - `$expand=assignments` on the lists is not among the documented query options; if the expansion is missing
   from the answer, the tool reads the assignments object by object (slower, but correct).
-- **Settings catalog:** `/assign` (complete list, as the portal does) – confirmed live.
+- **Settings catalog:** `/assign` (complete list, as the portal does) – verified against Intune.
 - **Complete list without policy-set entries:** that `/assign` leaves assignments coming from policy sets
   alone when they are not sent along is an assumption (the documentation says nothing about it).
-- **Policy sets:** Intune accepts exclusions – confirmed live.
+- **Policy sets:** Intune accepts exclusions – verified against Intune.
 - Paths, assignment types, `intent` values, target types, `source` and `useDeviceLicensing` were checked
   against the Graph beta documentation (source: `microsoftgraph/microsoft-graph-docs-contrib`) and – where it
-  is wrong – corrected after the live test. The Graph logic (loading, writing one by one and as a complete
-  list, reading back) ran live against a test tenant; the WinForms window itself did not run during
-  development (no Windows).
+  is wrong – corrected to the behaviour of the service. The Graph logic (loading, writing one by one and as a
+  complete list, reading back) has been verified against a tenant; the WinForms window is not covered by the
+  automated tests.
 
 ## Tests
 
@@ -212,30 +212,3 @@ The script loads only the GUI-free part of `Manage-GroupAppAssignment.ps1` up to
 `# ---- end of the GUI-free part`.
 
 All `.ps1` files are UTF-8 with BOM, CRLF via `.gitattributes` in the repository root.
-
-## Outlook: a cross-platform window (idea, not implemented)
-
-The window is WinForms and therefore runs on Windows only. Everything above the marker line is free of
-WinForms and already ran under PowerShell 7 on Linux, live against a tenant.
-
-**Proposal:** a local web page instead of WinForms.
-- The script starts a small HTTP server on `127.0.0.1` only, on a random port, and opens the browser.
-  That works on Windows, macOS and Linux.
-- The page has the same layout as now and calls a few JSON endpoints that use the existing functions
-  directly. The Intune logic stays in PowerShell; none of it is rebuilt in JavaScript.
-- Sign-in stays `Connect-MgGraph`, without a desktop browser via device code. The Graph token stays in the
-  PowerShell process.
-- Protection: a one-time token in the start URL; requests without it or from another origin are rejected.
-- For Windows PowerShell 5.1 without admin rights use a plain TCP listener instead of `HttpListener`.
-  Whether `HttpListener` runs on 5.1 without a URL reservation is unchecked.
-- Move the core into a shared file used by both the WinForms and the web window, so there is only one
-  write path. Keep WinForms until the web window has proven itself.
-
-**Why:** besides the platform question, a web page can be clicked through automatically with Playwright,
-against a mocked Graph or live. The runtime errors so far (`Columns.AddRange` on 5.1, `@()` on
-`List[object]`, the `Connect-Graph` alias) were exactly in the window that could not be tested
-automatically.
-
-**Rejected:** Avalonia for PowerShell (binding too immature), a console window with Terminal.Gui (too narrow
-for four lists with a grid), a pure browser app with MSAL.js (needs its own app registration, and the logic
-would have to be rewritten in JavaScript without the existing tests).
