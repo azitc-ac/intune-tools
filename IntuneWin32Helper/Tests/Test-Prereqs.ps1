@@ -3,8 +3,9 @@
     Verhaltenstest: check-prereqs prueft schnell und nur einmal je Prozess.
 
     .DESCRIPTION
-    check-prereqs lief mit Get-InstalledModule (Messung 2026-10-11: 2,9 s) beim Start UND in jedem
-    deploy.ps1 (1 bis 5 s je App), ohne neuen Befund. Geprueft wird, ohne Netz und ohne etwas zu
+    Get-InstalledModule ist langsam (mehrere Sekunden). Liefe es beim Start UND in jedem deploy.ps1,
+    kostete das je App Sekunden ohne neue Erkenntnis. Darum prueft check-prereqs zuerst den Modulpfad
+    und nur einmal je Prozess. Geprueft wird, ohne Netz und ohne etwas zu
     installieren (Install-Module und Get-InstalledModule sind nachgebaut):
 
       1. Liegen alle drei Module im Modulpfad, wird weder Get-InstalledModule noch Install-Module

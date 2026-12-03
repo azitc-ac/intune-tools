@@ -3,11 +3,11 @@
     Verhaltenstest fuer Templates\detection_template-WinGetApp.ps1.
 
     .DESCRIPTION
-    Faehrt die echte Vorlage - gerendert wie in createApps - gegen ein
+    Faehrt die echte Vorlage - gerendert wie beim Paketbau - gegen ein
     nachgebautes winget. Das gibt wie das echte ein ARRAY von Zeilen aus
-    (Kopfzeile, Trennlinie, Paketzeile). Genau daran scheiterte die Erkennung
-    seit c6eb0eb: "-notlike" auf dem Array war fuer eine installierte App wahr,
-    sie galt als "NOT found" und wurde bei jedem Zyklus neu installiert.
+    (Kopfzeile, Trennlinie, Paketzeile). Ein "-notlike" auf dem Array waere
+    fuer eine installierte App wahr, sie gaelte als "NOT found" und wuerde bei
+    jedem Zyklus neu installiert.
 
     Erwartet:
       installiert, aktuell   -> Exit 0

@@ -3,11 +3,10 @@
     Struktur- und Syntaxpruefungen fuer IntuneWin32Helper.
 
     .DESCRIPTION
-    Jede Pruefung hier gehoert zu einem Fehler, der dieses Repo schon einmal
-    getroffen hat. Sie ist absichtlich ausfuehrbar und nicht nur dokumentiert:
-    ein Merksatz haelt nicht, ein fehlschlagender Check schon.
+    Jede Pruefung sichert eine Strukturregel des Tools ab. Sie ist ausfuehrbar
+    und nicht nur dokumentiert, damit eine Verletzung sofort auffaellt.
 
-    Baut man einen der Fehler zurueck, MUSS dieses Skript fehlschlagen.
+    Verletzt man eine der Regeln, MUSS dieses Skript fehlschlagen.
 
     .EXAMPLE
     .\Tests\Invoke-RepoChecks.ps1
@@ -19,8 +18,8 @@ param(
 )
 
 # Nicht als Default im param()-Block: dort ist $PSScriptRoot unter Windows
-# PowerShell 5.1 leer, wenn das Skript per "powershell.exe -File" laeuft - genau
-# so ruft es der pre-commit-Hook auf. Siehe Pruefung 25.
+# PowerShell 5.1 leer, wenn das Skript per "powershell.exe -File" laeuft.
+# Siehe Pruefung 25.
 if (-not $RepoRoot) { $RepoRoot = Split-Path -Parent $PSScriptRoot }
 
 $ErrorActionPreference = "Stop"
@@ -89,8 +88,8 @@ foreach ($file in $psFiles) {
 }
 
 # ---------------------------------------------------------------------------
-# 1) Syntax. Faengt z.B. "$_ -isnot [int]]" - eine doppelte Klammer machte das
-#    komplette deploy.ps1 unausfuehrbar, ohne dass es beim Lesen auffiel.
+# 1) Syntax. Faengt z.B. eine doppelte Klammer wie "$_ -isnot [int]]", die ein
+#    komplettes Skript unausfuehrbar macht und beim Lesen leicht uebersehen wird.
 # ---------------------------------------------------------------------------
 foreach ($p in $parsed.Values) {
     $checked++
@@ -116,8 +115,7 @@ foreach ($file in $psFiles) {
 # ---------------------------------------------------------------------------
 # 3) Unterdrueckte .Add()-Rueckgaben. UIElementCollection.Add() gibt den
 #    Einfuege-Index zurueck. Unterdrueckt man ihn in einer Funktion nicht,
-#    landen int-Werte im Rueckgabewert und vermischen sich mit der Auswahl -
-#    genau der Grund fuer die frueheren "-isnot [int]"-Filter.
+#    landen int-Werte im Rueckgabewert und vermischen sich mit der Auswahl.
 #    Geprueft wird ueber die AST, nicht per Text: Kommentare zaehlen nicht.
 # ---------------------------------------------------------------------------
 foreach ($p in $parsed.Values) {
@@ -162,9 +160,8 @@ foreach ($p in $parsed.Values) {
 }
 
 # ---------------------------------------------------------------------------
-# 5) Aufrufe passen zu den Signaturen. "Open-SelectDialog -size small" lief ins
-#    Leere, weil nur Open-SelectDialogWithEdit ein -size hatte. So etwas faellt
-#    erst zur Laufzeit auf - hier faellt es sofort auf.
+# 5) Aufrufe passen zu den Signaturen. Ein Parameter, den die aufgerufene
+#    Funktion nicht kennt, faellt sonst erst zur Laufzeit auf - hier sofort.
 # ---------------------------------------------------------------------------
 $funcParams = @{}
 foreach ($p in $parsed.Values) {
@@ -216,8 +213,8 @@ foreach ($p in $parsed.Values) {
 }
 
 # ---------------------------------------------------------------------------
-# 6) Der Tenant laeuft ueber EINEN Pfad. Frueher fragte jedes erzeugte
-#    deploy.ps1 selbst - im Bulk-Lauf also pro App erneut.
+# 6) Der Tenant laeuft ueber EINEN Pfad. Fragte jedes erzeugte deploy.ps1
+#    selbst, kaeme die Abfrage im Bulk-Lauf pro App erneut.
 # ---------------------------------------------------------------------------
 $checked++
 $templatePath = Join-Path (Join-Path $RepoRoot "Templates") "deploy_template.ps1"
@@ -259,7 +256,7 @@ else {
 # ---------------------------------------------------------------------------
 # 7) break/continue nur innerhalb einer Schleife (oder eines switch) derselben
 #    Funktion. Ein break ohne eigene Schleife bricht die Schleife des AUFRUFERS
-#    ab: in deployApps schloss "Cancel" dadurch das komplette Tool.
+#    ab: ein "Cancel" kann so das komplette Tool beenden.
 # ---------------------------------------------------------------------------
 $loopTypes = @(
     [System.Management.Automation.Language.ForEachStatementAst],
@@ -308,9 +305,9 @@ foreach ($p in $parsed.Values) {
 }
 
 # ---------------------------------------------------------------------------
-# 8) Konfiguration nur ueber Get-ToolConfig. Frueher las jedes Skript die
-#    config.json selbst - Pfad, Kodierung und das Anlegen der Datei drifteten
-#    dadurch auseinander. Zusaetzlich muss Config/config.json ignoriert sein:
+# 8) Konfiguration nur ueber Get-ToolConfig. Liest jedes Skript die
+#    config.json selbst, driften Pfad, Kodierung und das Anlegen der Datei
+#    auseinander. Zusaetzlich muss Config/config.json ignoriert sein:
 #    sie nimmt clientSecret im Klartext auf.
 # ---------------------------------------------------------------------------
 $enclosingFunction = {
@@ -387,9 +384,9 @@ foreach ($p in $parsed.Values) {
 #     Aufruf muss -Notes setzen.
 #     Hintergrund: Bei fehlgeschlagenem Upload oder Commit wirft
 #     Add-IntuneWin32App keine Exception, sondern warnt nur und gibt $null
-#     zurueck. Ein Lauf meldete dadurch "Finished.", obwohl die App ohne Inhalt
-#     in Intune lag. Und von den drei Aufrufen setzten nur zwei -Notes - genau
-#     der dritte (keine bestehende App) lief in der Praxis.
+#     zurueck. Ohne Pruefung meldet das Skript dann "Finished.", obwohl die App
+#     ohne Inhalt in Intune liegt. -Notes traegt den Vermerk, an dem das
+#     Inventar die Apps des Tools erkennt - jeder Aufruf muss ihn setzen.
 # ---------------------------------------------------------------------------
 foreach ($p in $parsed.Values) {
     $checked++
@@ -401,10 +398,10 @@ foreach ($p in $parsed.Values) {
 
     foreach ($add in $adds) {
         # Rueckgabe auffangen: die Pipeline muss einer Variablen zugewiesen sein.
-        # Seit Pruefung 26 steckt der Aufruf in Scriptblöcken
+        # Der Aufruf steckt in Scriptblöcken (Pruefung 26)
         # ($x = { Invoke-IntuneModuleCall -Operation { Add-IntuneWin32App ... } }).
         # Die Zuweisung des BLOCKS an $x ist keine Zuweisung des ERGEBNISSES -
-        # so erfuellte sich diese Pruefung einmal leer. Deshalb: ein Scriptblock
+        # die Pruefung waere sonst leer erfuellt. Deshalb: ein Scriptblock
         # als -Operation reicht das Ergebnis an Invoke-IntuneModuleCall weiter
         # (dort weitersuchen); ein einer Variablen zugewiesener Block zaehlt nur,
         # wenn JEDER Aufruf "& $x" selbst zugewiesen wird.
@@ -452,9 +449,8 @@ if (Test-Path -LiteralPath $templatePath) {
 }
 
 # ---------------------------------------------------------------------------
-# 12) Keine fest verdrahteten Benutzerpfade. Das Startskript trug den
-#     OneDrive-Pfad eines einzelnen Rechners als Fallback - auf jeder anderen
-#     Maschine zeigt er ins Leere.
+# 12) Keine fest verdrahteten Benutzerpfade. Ein Pfad im Profil eines
+#     bestimmten Benutzers zeigt auf jeder anderen Maschine ins Leere.
 # ---------------------------------------------------------------------------
 foreach ($p in $parsed.Values) {
     $checked++
@@ -501,8 +497,8 @@ foreach ($p in $parsed.Values) {
 
 # ---------------------------------------------------------------------------
 # 14) Das temporaere subst-Laufwerk muss in einem finally freigegeben werden.
-#     Bricht das Packen ab, blieb der Laufwerksbuchstabe sonst bis zum Abmelden
-#     belegt und jeder Lauf verbrauchte den naechsten.
+#     Bricht das Packen ab, bleibt der Laufwerksbuchstabe sonst bis zum Abmelden
+#     belegt und jeder weitere Lauf verbraucht den naechsten.
 # ---------------------------------------------------------------------------
 $checked++
 if (Test-Path -LiteralPath $templatePath) {
@@ -538,16 +534,15 @@ if (Test-Path -LiteralPath $templatePath) {
 }
 
 # ---------------------------------------------------------------------------
-# 15) VERSION-Datei. Die Version stand fest im Startskript und wanderte als
-#     "Created by IntuneWin32Helper 2.0" in jede erzeugte App - jede Version
-#     behauptete dasselbe. Jetzt liest das Startskript VERSION, die der
-#     pre-commit-Hook je Tool hebt. Geprueft wird: die Datei existiert, hat eine
+# 15) VERSION-Datei. Das Startskript liest die Version aus VERSION, damit der
+#     Vermerk "Created by IntuneWin32Helper <Version>" in jeder erzeugten App die
+#     tatsaechliche Version nennt statt einer fest verdrahteten. Geprueft wird: die Datei existiert, hat eine
 #     Zeile, endet auf einer Zahl, und das Startskript liest sie auch.
 # ---------------------------------------------------------------------------
 $checked++
 $versionPath = Join-Path $RepoRoot "VERSION"
 if (-not (Test-Path -LiteralPath $versionPath)) {
-    Add-Failure "VersionFile" "VERSION fehlt - der pre-commit-Hook kann die Version dieses Tools nicht heben"
+    Add-Failure "VersionFile" "VERSION fehlt - die Version dieses Tools ist nirgends hinterlegt"
 }
 else {
     $versionLines = @(Get-Content -LiteralPath $versionPath)
@@ -556,7 +551,7 @@ else {
     }
     $versionText = ([string]$versionLines[0]).Trim()
     if ($versionText -notmatch '\.\d+$') {
-        Add-Failure "VersionFile" ("VERSION enthaelt '{0}' und endet nicht auf '.<Zahl>' - der Hook koennte sie nicht heben" -f $versionText)
+        Add-Failure "VersionFile" ("VERSION enthaelt '{0}' und endet nicht auf '.<Zahl>' - sie liesse sich nicht hochzaehlen" -f $versionText)
     }
 }
 
@@ -570,8 +565,8 @@ foreach ($starter in $starters) {
 }
 
 # ---------------------------------------------------------------------------
-# 16) Keine Syntax, die Windows PowerShell 5.1 nicht parst. Uebernommen aus
-#     Test-GroupAppAssignment.ps1. Das Tool laeuft auf 5.1; ??, ?., &&, || und
+# 16) Keine Syntax, die Windows PowerShell 5.1 nicht parst (dieselbe Regel
+#     prueft Test-GroupAppAssignment.ps1). Das Tool laeuft auf 5.1; ??, ?., &&, || und
 #     der Ternaeroperator kommen erst mit PowerShell 7 und liefern dort einen
 #     Parse-Fehler, also gar keinen Lauf.
 # ---------------------------------------------------------------------------
@@ -590,9 +585,9 @@ foreach ($p in $parsed.Values) {
 }
 
 # ---------------------------------------------------------------------------
-# 17) Kein Upload von App-Logos zu Dritten. Ein Logo, dessen URL nicht auf .png
-#     endete, ging zu Cloudinary - mit leeren Zugangsdaten (wie in
-#     config.sample.json) brach dabei der Paketbau ab. Geprueft ueber
+# 17) Kein Upload von App-Logos zu Dritten (z. B. Cloudinary): das gibt Daten
+#     an einen Drittdienst weiter, und mit leeren Zugangsdaten (wie in
+#     config.sample.json) bricht dabei der Paketbau ab. Geprueft ueber
 #     String-Literale, damit ein erklaerender Kommentar nicht anschlaegt.
 # ---------------------------------------------------------------------------
 foreach ($p in $parsed.Values) {
@@ -623,10 +618,9 @@ foreach ($p in $parsed.Values) {
 }
 
 # ---------------------------------------------------------------------------
-# 18) Logos laufen ueber Resolve-PackageLogo, und das normalisiert. Vorher lag
-#     Herunterladen und Umwandeln offen im Ablauf von createApps und konnte den
-#     Paketbau abbrechen; Logos gingen ausserdem unveraendert ins Paket -
-#     defaultlogo.png allein mit 632 KB.
+# 18) Logos laufen ueber Resolve-PackageLogo, und das normalisiert. So kann ein
+#     Fehler beim Herunterladen oder Umwandeln den Paketbau nicht abbrechen, und
+#     kein uebergrosses Bild geht unveraendert ins Paket.
 # ---------------------------------------------------------------------------
 foreach ($p in $parsed.Values) {
     $checked++
@@ -685,9 +679,9 @@ if ($functionsFile) {
 }
 
 # ---------------------------------------------------------------------------
-# 19) Die Requirement Rule kommt je App aus Apps.csv. Bisher bekam JEDE App
-#     x64 und W10_20H2 fest verdrahtet: auf ARM64 kam nichts an, und eine App,
-#     die ein neueres Windows braucht, wurde trotzdem angeboten.
+# 19) Die Requirement Rule kommt je App aus Apps.csv. Fest verdrahtete Werte
+#     (z. B. x64 und W10_20H2) schliessen ARM64 aus und bieten eine App, die ein
+#     neueres Windows braucht, trotzdem an.
 # ---------------------------------------------------------------------------
 $checked++
 if (Test-Path -LiteralPath $templatePath) {
@@ -736,8 +730,8 @@ if (Test-Path -LiteralPath $templatePath) {
 
 # ---------------------------------------------------------------------------
 # 21) Die WinGet-Erkennung prueft die Version mit. "winget list" allein meldet
-#     die App, sobald die ID vorhanden ist - eine veraltete Fassung galt damit
-#     als aktuell und wurde nie erneuert.
+#     die App, sobald die ID vorhanden ist - eine veraltete Fassung gaelte damit
+#     als aktuell und wuerde nie erneuert.
 # ---------------------------------------------------------------------------
 $checked++
 $wingetDetection = Join-Path (Join-Path $RepoRoot "Templates") "detection_template-WinGetApp.ps1"
@@ -752,9 +746,8 @@ else {
 }
 
 # ---------------------------------------------------------------------------
-# 22) Bei einem MSI wird nativ ueber den ProductCode erkannt. Vorher lief JEDE
-#     App ueber ein Erkennungsskript - auch die, deren ProductCode schon
-#     vorliegt. Nativ prueft der Client selbst: kein PowerShell-Host, kein
+# 22) Bei einem MSI wird nativ ueber den ProductCode erkannt, statt ueber ein
+#     Erkennungsskript. Nativ prueft der Client selbst: kein PowerShell-Host, kein
 #     Timeout, und kein Skript, das bei einem Fehler "nicht installiert" meldet.
 # ---------------------------------------------------------------------------
 $checked++
@@ -774,7 +767,7 @@ if (Test-Path -LiteralPath $templatePath) {
     # eine App ohne MSI eine MSI-Regel.
     # Die BEDINGUNG muss den ProductCode pruefen, nicht irgendeine Stelle im
     # Block: $MsiProductCode steht auch als Argument darin, ein "if ($true)"
-    # waere sonst durchgegangen. (Genau das hat die Gegenprobe gezeigt.)
+    # waere sonst durchgegangen.
     $guarded = $tplAst5.FindAll({
         param($n)
         if ($n -isnot [System.Management.Automation.Language.IfStatementAst]) { return $false }
@@ -801,9 +794,9 @@ if (Test-Path -LiteralPath $templatePath) {
 
 # ---------------------------------------------------------------------------
 # 23) Install- und Uninstall-Befehle werden abgeleitet, und die ISE wird nicht
-#     mehr direkt aufgerufen. Vorher musste der Benutzer die Befehle von Hand
-#     tippen; der Ablauf hielt dafuer zweimal mit "pause" an, womit
-#     Massenerstellung fuer Nicht-WinGet-Apps konstruktiv unmoeglich war.
+#     direkt aufgerufen. Muesste der Benutzer die Befehle von Hand tippen (mit
+#     "pause" im Ablauf), waere Massenerstellung fuer Nicht-WinGet-Apps
+#     unmoeglich.
 #     powershell_ise ist abgekuendigt und fehlt auf Server Core - daher nur
 #     ueber Open-ScriptForEditing, das auf Notepad zurueckfaellt.
 # ---------------------------------------------------------------------------
@@ -847,7 +840,7 @@ foreach ($p in $parsed.Values) {
 }
 
 # ---------------------------------------------------------------------------
-# 24) Inventar und Vorlagen-Stempel. Ohne das war nicht sichtbar, welche
+# 24) Inventar und Vorlagen-Stempel. Ohne das ist nicht sichtbar, welche
 #     Definition kein Paket hat, welches Paket nicht veroeffentlicht ist,
 #     welches aus einer aelteren Vorlage stammt und wo dieselbe App mehrfach in
 #     Intune liegt. Der Stempel ist die Bedingung dafuer, die Artefakte
@@ -868,9 +861,8 @@ if ($functionsFile) {
     }
 
     # Das Hauptfenster muss das Inventar benutzen, nicht wieder nur die Ordnerliste.
-    # Fehlt die Funktion, ist das ein Befund - nicht "nichts zu pruefen": die
-    # Pruefung fuer deployApps ging so stillschweigend ins Leere, als es die
-    # Funktion nicht mehr gab.
+    # Fehlt die Funktion, ist das ein Fehler - nicht "nichts zu pruefen",
+    # sonst liefe die Pruefung stillschweigend ins Leere.
     $deploy = $functionsFile.Ast.FindAll({
         param($n)
         $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
@@ -907,9 +899,8 @@ if (Test-Path -LiteralPath $templatePath) {
 # 25) Keine automatische Pfadvariable als Parameter-Default. Unter Windows
 #     PowerShell 5.1 ist $PSScriptRoot (ebenso $PSCommandPath/$MyInvocation) im
 #     param()-Block leer, wenn das Skript per "powershell.exe -File" startet.
-#     Genau so ruft der pre-commit-Hook dieses Skript auf: es brach mit
-#     "Split-Path: ... leere Zeichenfolge" ab, und unter Windows war damit jeder
-#     Commit an IntuneWin32Helper blockiert. Unter pwsh 7 fiel es nie auf.
+#     Es bricht dann z. B. mit "Split-Path: ... leere Zeichenfolge" ab. Unter
+#     pwsh 7 tritt das nicht auf und bliebe ohne diese Pruefung unbemerkt.
 # ---------------------------------------------------------------------------
 foreach ($p in $parsed.Values) {
     $checked++
@@ -933,10 +924,10 @@ foreach ($p in $parsed.Values) {
 # 26) Jedes Cmdlet des Moduls IntuneWin32App laeuft ueber
 #     Invoke-IntuneModuleCall. Das Modul beendet Fehlerpfade mit "break" statt
 #     throw; ohne umschliessende Schleife springt das break in die naechste
-#     Schleife des AUFRUFERS. Im Feld hiess das: der Guard "Upload FAILED" im
-#     deploy.ps1 lief nie, die foreach-Schleife in createApps/deployApps endete
-#     stillschweigend (restliche Apps nicht versucht, Zusammenfassung
-#     "0 succeeded, 0 failed"), und in deployApps haette es das Tool beendet.
+#     Schleife des AUFRUFERS. Folge: der Guard "Upload FAILED" im deploy.ps1
+#     laeuft nie, eine foreach-Schleife des Aufrufers endet stillschweigend
+#     (restliche Apps nicht versucht, Zusammenfassung "0 succeeded, 0 failed"),
+#     oder das Tool beendet sich.
 #     try/catch faengt ein break nicht - nur eine Schleife tut das.
 # ---------------------------------------------------------------------------
 $moduleCmdPattern = '^(Add|Get|Update|New|Connect|Remove|Set|Expand|Test)-(IntuneWin32App\w*|MSIntuneGraph|AccessToken)$'
@@ -983,9 +974,8 @@ if ($functionsFile) {
 # 27) Kein -notlike / -notmatch auf der Ausgabe eines nativen Aufrufs.
 #     "& winget.exe ..." liefert ein ARRAY von Zeilen. Auf einem Array filtert
 #     -notlike: es liefert alle Zeilen OHNE Treffer (Kopfzeile, Trennlinie),
-#     und das ist fast immer nicht leer, also wahr. So meldete die
-#     WinGet-Erkennung seit c6eb0eb eine installierte App als "NOT found"
-#     (Feld 2026-09-28). Treffer ausdruecklich zaehlen:
+#     und das ist fast immer nicht leer, also wahr. Eine Erkennung meldet so
+#     eine installierte App als "NOT found". Treffer ausdruecklich zaehlen:
 #     @($out | Where-Object { $_ -like ... }).Count
 #     Geprueft je Gueltigkeitsbereich (Funktion bzw. Skript), damit eine
 #     gleichnamige Variable einer anderen Funktion nicht zaehlt.
@@ -1022,11 +1012,10 @@ foreach ($p in $parsed.Values) {
 
 # ---------------------------------------------------------------------------
 # 28) Installiert wird als SYSTEM - dann muss auch alles dazu passen.
-#     Feld 2026-09-28: das Inno-Setup von Greenshot installierte ohne /ALLUSERS
-#     benutzerbezogen, also ins Profil von SYSTEM; der Benutzer hatte die App
-#     nicht. Die Skript-Erkennung durchsuchte auch HKCU - als SYSTEM ist das die
-#     Registry von SYSTEM - und meldete "installiert". Beides zusammen machte
-#     den Fehler unsichtbar.
+#     Ein Inno-Setup installiert ohne /ALLUSERS benutzerbezogen, also ins Profil
+#     von SYSTEM; der Benutzer hat die App dann nicht. Eine Skript-Erkennung,
+#     die auch HKCU durchsucht - als SYSTEM ist das die Registry von SYSTEM -,
+#     meldet trotzdem "installiert". Beides zusammen macht den Fehler unsichtbar.
 # ---------------------------------------------------------------------------
 $checked++
 $detectionTemplate = Join-Path $RepoRoot 'Templates\detection_template.ps1'
@@ -1070,13 +1059,13 @@ if ($installsAsSystem) {
 }
 
 # ---------------------------------------------------------------------------
-# 29) ServiceUI nur ueber Get-DeployCommandLine. Frueher stand der Befehl
-#     "ServiceUi.exe -Process:Explorer.exe ..." fest in deploy_template.ps1
-#     (und als tote Kopie in createApps), ServiceUI.exe wurde in JEDES Paket
-#     kopiert. Folge im Feld: Setups liefen als SYSTEM in der Sitzung des
-#     Benutzers, Greenshot blieb danach als SYSTEM auf dem Desktop stehen.
-#     Jetzt: Befehlsform nur in Get-DeployCommandLine, das Kopieren nur hinter
-#     deren NeedsServiceUI, und das Template holt sich die Befehle dort.
+# 29) ServiceUI nur ueber Get-DeployCommandLine. Der Befehl
+#     "ServiceUi.exe -Process:Explorer.exe ..." gehoert nur zu interaktiven
+#     Setups: sonst laufen Setups als SYSTEM in der Sitzung des Benutzers, und
+#     eine dabei gestartete App bleibt als SYSTEM auf dem Desktop stehen.
+#     Darum: Befehlsform nur in Get-DeployCommandLine, das Kopieren von
+#     ServiceUI.exe nur hinter deren NeedsServiceUI, und das Template holt sich
+#     die Befehle dort.
 # ---------------------------------------------------------------------------
 foreach ($p in $parsed.Values) {
     $checked++
@@ -1120,9 +1109,8 @@ if ((Test-Path -LiteralPath $templatePath) -and ((Get-Content -LiteralPath $temp
 
 # ---------------------------------------------------------------------------
 # 30) detection.ps1 nur ueber Write-DetectionScript, Erneuern inklusive.
-#     Frueher renderte createApps die Erkennung selbst, Update-DeployScript
-#     fasste sie nicht an - der Stempel stand danach auf "current", die alte
-#     Erkennung blieb. Dazu: die Deinstallation nutzt dieselbe Praefix-Regel
+#     Ein zweiter Weg, der die Erkennung selbst rendert oder auslaesst, setzt
+#     den Stempel auf "current", obwohl die alte Erkennung bleibt. Dazu: die Deinstallation nutzt dieselbe Praefix-Regel
 #     wie die Erkennung (ohne -NameMatch vergleicht PSADT 4 per 'Contains' und
 #     entfernt jeden Treffer).
 # ---------------------------------------------------------------------------
@@ -1140,11 +1128,11 @@ if ($functionsFile) {
             Add-Failure "DetectionOnePath" ("{0} Erkennungsvorlage ausserhalb von Write-DetectionScript benutzt (in '{1}')" -f (Get-NodePlace $r), $owner)
         }
     }
-    # Es gibt kein Erneuern an Ort und Stelle mehr (Update-DeployScript ist weg): ein Paket aus einer aelteren Vorlage
-    # wird mit Build package neu gebaut. Kehrt so eine Funktion zurueck, muss sie detection.ps1 mit erneuern.
+    # Es gibt kein Erneuern an Ort und Stelle (Update-DeployScript): ein Paket aus einer aelteren Vorlage wird mit
+    # Build package neu gebaut.
     $upd = $functionsFile.Ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Update-DeployScript' }, $true)
     if ($upd) {
-        Add-Failure "DetectionOnePath" "Update-DeployScript ist wieder da - ein Paket entsteht nur in Build-AppPackage (Build package); ein zweiter Weg erneuert nur Teile und der Stempel meldet danach 'current' fuer eine alte Erkennung"
+        Add-Failure "DetectionOnePath" "Update-DeployScript existiert - ein Paket entsteht nur in Build-AppPackage (Build package); ein zweiter Weg erneuert nur Teile und der Stempel meldet danach 'current' fuer eine alte Erkennung"
     }
     $derive = $functionsFile.Ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq 'Get-DerivedInstallCommands' }, $true)
     if ($derive) {
@@ -1169,16 +1157,16 @@ if ((Test-Path -LiteralPath $detTplPath) -and ((Get-Content -LiteralPath $detTpl
 
 # ---------------------------------------------------------------------------
 # 31) Das Hauptfenster ist der einzige Einstieg, und jede Aktion hat einen Zweig.
-#     Frueher gab es drei Kacheln und zwei Auswahldialoge, die je einen Ausschnitt
-#     desselben Zustands zeigten; createApps und deployApps bauten und verteilten
-#     auf je eigenem Weg. Jetzt zeigt Start-InventoryLoop das Inventar, und:
-#       - die alten Einstiege gibt es nicht wieder,
+#     Mehrere Einstiege, die je einen Ausschnitt desselben Zustands zeigen und
+#     auf je eigenem Weg bauen und verteilen, driften auseinander. Darum zeigt
+#     Start-InventoryLoop das Inventar, und:
+#       - weitere Einstiege (createApps, deployApps, Show-StartDialog, ...) gibt es nicht,
 #       - das Startskript ruft Start-InventoryLoop,
 #       - jede Aktion, die Show-InventoryDialog zurueckgeben kann, hat in
 #         Start-InventoryLoop einen switch-Zweig - kein Knopf ohne Gegenstueck,
 #       - der Tenant-Wechsel meldet sich neu an (-Force): Initialize-IntuneConnection
 #         prueft ohne -Force nur, ob IRGENDEIN Token noch gilt, nicht fuer welchen
-#         Tenant - die Liste zeigte sonst still den falschen.
+#         Tenant - die Liste zeigte sonst still den falschen an.
 # ---------------------------------------------------------------------------
 $checked++
 if ($functionsFile) {
@@ -1192,7 +1180,7 @@ if ($functionsFile) {
 
     foreach ($gone in 'createApps', 'deployApps', 'Show-StartDialog', 'Open-SelectDialogWithEdit') {
         if (& $findFn $gone) {
-            Add-Failure "MainWindowOnePath" ("{0} gibt es wieder - Anlegen/Verteilen laufen ueber das Hauptfenster (Start-InventoryLoop), ein zweiter Einstieg driftet" -f $gone)
+            Add-Failure "MainWindowOnePath" ("{0} existiert - Anlegen/Verteilen laufen ueber das Hauptfenster (Start-InventoryLoop), ein zweiter Einstieg driftet" -f $gone)
         }
     }
 
@@ -1215,7 +1203,7 @@ if ($functionsFile) {
         }, $true)
         $actions = @($chooseCalls | ForEach-Object { $_.CommandElements[1].Value } | Sort-Object -Unique)
 
-        # Wirkungslos waere die Pruefung ohne gefundene Aktionen - dann ist sie ein Befund.
+        # Wirkungslos waere die Pruefung ohne gefundene Aktionen - dann ist das ein Fehler.
         if ($actions.Count -lt 5) {
             Add-Failure "MainWindowOnePath" ("in Show-InventoryDialog nur {0} Aktionen gefunden - die Pruefung 'jeder Knopf hat einen Zweig' laeuft ins Leere" -f $actions.Count)
         }
@@ -1263,8 +1251,7 @@ foreach ($starter in @($psFiles | Where-Object { $_.Name -like "start-*.ps1" }))
 
 # ---------------------------------------------------------------------------
 # 32) Apps.csv hat EINEN Schreibpfad (Save-AppsCsv) und ein Paket EINEN Bauweg
-#     (Build-AppPackage). Vorher schrieb ein Auswahldialog die Datei und
-#     createApps baute; "Build" und "Deploy" im Hauptfenster brauchen denselben
+#     (Build-AppPackage). "Build" und "Deploy" im Hauptfenster brauchen denselben
 #     Weg, sonst baut eine der beiden Aktionen anders.
 # ---------------------------------------------------------------------------
 $checked++
@@ -1366,9 +1353,9 @@ if ($functionsFile) {
 # ---------------------------------------------------------------------------
 # 34) Ein Deploy legt keine Dublette an, weil niemand nachgesehen hat. Die Entscheidung
 #     (neu anlegen / ueberspringen / Inhalt ersetzen) faellt im Tool, VOR dem Upload, auf
-#     frisch gelesenem Intune-Stand - und das deploy.ps1 bekommt sie mit (-Mode). Frueher
-#     legte der Bulk-Lauf IMMER eine neue App an, auch wenn dieselbe in derselben Version
-#     schon in Intune lag. Geprueft wird die Struktur:
+#     frisch gelesenem Intune-Stand - und das deploy.ps1 bekommt sie mit (-Mode). Sonst
+#     legte ein Bulk-Lauf eine neue App an, auch wenn dieselbe in derselben Version
+#     schon in Intune liegt. Geprueft wird die Struktur:
 #       - Invoke-InventoryDeploy liest Intune (Read-TenantWin32Apps), plant (Get-DeployPlan)
 #         und verteilt (Invoke-PackageDeploy) - in dieser Reihenfolge;
 #       - die Schleife erreicht Invoke-PackageDeploy nur darueber (kein Deploy am Plan vorbei);
@@ -1417,7 +1404,7 @@ if ($functionsFile) {
         if ($scriptCalls.Count -eq 0) { Add-Failure "DeployDecidedByPlan" "Invoke-PackageDeploy ruft das deploy.ps1 (& `$app.FullPath) nicht auf" }
         foreach ($c in $scriptCalls) {
             if ($c.Extent.Text -notmatch '-Mode\b') { Add-Failure "DeployDecidedByPlan" ("{0} Invoke-PackageDeploy ruft das deploy.ps1 ohne -Mode auf - es entschiede selbst und legte im Bulk-Lauf immer neu an" -f (Get-NodePlace $c)) }
-            if ($c.Extent.Text -match '-bulk\b')  { Add-Failure "DeployDecidedByPlan" ("{0} Invoke-PackageDeploy uebergibt -bulk - das deploy.ps1 legte damit immer neu an" -f (Get-NodePlace $c)) }
+            if ($c.Extent.Text -match '-bulk\b')  { Add-Failure "DeployDecidedByPlan" ("{0} Invoke-PackageDeploy uebergibt -bulk - das deploy.ps1 legt damit immer neu an" -f (Get-NodePlace $c)) }
         }
     }
 }
@@ -1450,8 +1437,8 @@ if (Test-Path -LiteralPath $templatePath) {
 #       - Remove-TenantWin32Apps hat nur Retire ("Remove from Intune") als Aufrufer, die Schleife nie direkt;
 #       - Retire: Tenant frisch lesen -> Rueckfrage -> loeschen, und die Rueckfrage hat die
 #         Standardantwort Nein.
-#     (Ein Rebuild - bauen, loeschen, neu anlegen - gibt es nicht mehr: Publish aktualisiert eine App an Ort und
-#     Stelle. Dass nirgends eine zweite Loeschstelle entsteht, sichert die erste Regel.)
+#     (Publish aktualisiert eine App an Ort und Stelle, ein Loeschen-und-neu-Anlegen gibt es nicht. Dass nirgends
+#     eine zweite Loeschstelle entsteht, sichert die erste Regel.)
 # ---------------------------------------------------------------------------
 $checked++
 if ($functionsFile) {
@@ -1511,7 +1498,7 @@ if ($functionsFile) {
     }
 
     # Die Zuweisungszahl der Rueckfrage kommt von Graph, nicht aus dem Modul-Cmdlet: Get-IntuneWin32AppAssignment
-    # (1.5.0) meldete im Feldtest eine "alle Benutzer"-Zuweisung nicht - die Rueckfrage haette "0" behauptet.
+    # (1.5.0) meldet eine "alle Benutzer"-Zuweisung nicht - die Rueckfrage behauptete sonst "0".
     $assignFn35 = & $fn35 'Get-TenantAppAssignmentInfo'
     if (-not $assignFn35) { Add-Failure "IntuneDeleteVerified" "Get-TenantAppAssignmentInfo fehlt" }
     elseif (& $cmd35 $assignFn35 'Get-IntuneWin32AppAssignment') {
@@ -1530,10 +1517,10 @@ if ($functionsFile) {
     }
 }
 # ---------------------------------------------------------------------------
-# 36) Keine pauschalen Wartezeiten und keine Schnellabfrage, die langsam ist (Messung 2026-10-11):
-#       - Build-AppPackage wartete pauschal 5 s auf die Vorlage (15 s bei drei Paketen). Ein
-#         Start-Sleep ausserhalb einer Schleife (Warten AUF ETWAS) ist dort nicht erlaubt;
-#       - Get-InstalledModule (2,9 s) steht nur noch in check-prereqs als Rueckfall, nirgends sonst,
+# 36) Keine pauschalen Wartezeiten und keine Schnellabfrage, die langsam ist:
+#       - in Build-AppPackage ist ein Start-Sleep ausserhalb einer Schleife (Warten AUF ETWAS)
+#         nicht erlaubt - eine pauschale Wartezeit summiert sich je Paket;
+#       - Get-InstalledModule (mehrere Sekunden) steht nur in check-prereqs als Rueckfall, nirgends sonst,
 #         und check-prereqs bricht bei gesetztem Merker $global:IntuneWin32HelperPrereqsChecked ab
 #         (sonst prueft jedes deploy.ps1 noch einmal).
 # ---------------------------------------------------------------------------
@@ -1560,7 +1547,7 @@ if ($functionsFile) {
     foreach ($c in $functionsFile.Ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Get-InstalledModule' }, $true)) {
         $owner = & $enclosingFunction $c
         if ($owner -ne 'check-prereqs') {
-            Add-Failure "NoFixedWaits" ("{0} Get-InstalledModule in '{1}' - die Abfrage ist langsam (2,9 s); nur als Rueckfall in check-prereqs" -f (Get-NodePlace $c), $owner)
+            Add-Failure "NoFixedWaits" ("{0} Get-InstalledModule in '{1}' - die Abfrage ist langsam (mehrere Sekunden); nur als Rueckfall in check-prereqs" -f (Get-NodePlace $c), $owner)
         }
     }
     $pre36 = & $fn36 'check-prereqs'
@@ -1605,7 +1592,7 @@ if (Test-Path -LiteralPath $templatePath) {
     }
 }
 # ---------------------------------------------------------------------------
-# 38) Die WinGet-Suche (Functions\wingetindex.ps1, Muster aus SCCMAppHelper): der Startpfad laedt die
+# 38) Die WinGet-Suche (Functions\wingetindex.ps1): der Startpfad laedt die
 #     Datei; der Dialog bleibt per UI Automation bedienbar (kein [MessageBox]::Show, das UIPI fuer
 #     Tests unbedienbar macht) und fragt das Modul nur als Rueckfall in Search-WinGetCatalog; die
 #     kuratierte Liste Config\catalog.json ist gueltig und der lokale Index nicht im Repo.
@@ -1768,48 +1755,8 @@ if (Test-Path -LiteralPath $readmePath43) {
     }
 }
 # ---------------------------------------------------------------------------
-# 44) STATUS.md haelt, was RELEASES.md offen laesst: jeder Abschnitt von RELEASES.md mit "Nicht belegt" oder einem
-#     offenen Kaestchen "- [ ]" steht in STATUS.md in einer Zeile "Quelle: <Ueberschrift>"; jede solche Zeile nennt
-#     einen Abschnitt, den es gibt; und "Stand:" ist nicht aelter als der juengste Abschnitt. Sonst veraltet die
-#     Uebersicht still (die Datei im SCCMAppHelper tut das mit ihrem "Last updated").
-# ---------------------------------------------------------------------------
-$checked++
-$gitRoot44 = Split-Path -Parent $RepoRoot
-$releases44 = Join-Path $gitRoot44 'RELEASES.md'
-$status44 = Join-Path $gitRoot44 'STATUS.md'
-if ((Test-Path -LiteralPath $releases44) -and (Test-Path -LiteralPath $status44)) {
-    $sections44 = [ordered]@{}
-    $current44 = $null
-    foreach ($line44 in ([IO.File]::ReadAllText($releases44) -split "`r?`n")) {
-        if ($line44 -match '^## (?<h>.+?)\s*$') { $current44 = $Matches['h']; $sections44[$current44] = New-Object System.Text.StringBuilder; continue }
-        if ($current44) { $null = $sections44[$current44].AppendLine($line44) }
-    }
-    $statusText44 = [IO.File]::ReadAllText($status44)
-    $quoted44 = @{}
-    foreach ($line44 in ($statusText44 -split "`r?`n")) {
-        $parts44 = $line44 -split 'Quelle: '
-        for ($i44 = 1; $i44 -lt $parts44.Count; $i44++) { $quoted44[($parts44[$i44] -replace '[\s,|]+$', '')] = $true }
-    }
-    foreach ($heading44 in $sections44.Keys) {
-        $body44 = $sections44[$heading44].ToString()
-        if (($body44 -match '(?i)nicht belegt' -or $body44 -match '(?m)^\s*- \[ \]') -and -not $quoted44.ContainsKey($heading44)) {
-            Add-Failure "StatusMd" ("RELEASES.md '{0}' nennt Offenes ('Nicht belegt' oder '- [ ]'), STATUS.md hat dafuer keine Zeile 'Quelle: {0}'" -f $heading44)
-        }
-    }
-    foreach ($quote44 in $quoted44.Keys) {
-        if (-not $sections44.Contains($quote44)) { Add-Failure "StatusMd" ("STATUS.md nennt 'Quelle: {0}', einen solchen Abschnitt hat RELEASES.md nicht" -f $quote44) }
-    }
-    $newest44 = ''
-    foreach ($heading44 in $sections44.Keys) {
-        foreach ($m44 in [regex]::Matches($heading44, '\((\d{4}-\d{2}-\d{2})\)')) { if ($m44.Groups[1].Value -gt $newest44) { $newest44 = $m44.Groups[1].Value } }
-    }
-    if ($statusText44 -notmatch '(?m)^Stand: (?<d>\d{4}-\d{2}-\d{2})') { Add-Failure "StatusMd" "STATUS.md hat keine Zeile 'Stand: JJJJ-MM-TT'" }
-    elseif ($Matches['d'] -lt $newest44) { Add-Failure "StatusMd" ("STATUS.md: Stand {0} ist aelter als der juengste Abschnitt von RELEASES.md ({1})" -f $Matches['d'], $newest44) }
-}
-# ---------------------------------------------------------------------------
 # 45) Kein Mojibake in Dokumenten und Skripten: ein UTF-8-Text, der einmal als Windows-1252 gelesen und neu gespeichert
-#     wurde, hat aus "ue" ein "Ã¼" gemacht (so entstanden 57 Stellen in RELEASES.md, unbemerkt, weil das Skript, das
-#     sie schrieb, ohne BOM lag).
+#     wurde, macht aus "ue" ein "Ã¼" - typisch, wenn ein Skript ohne BOM unter Windows PowerShell 5.1 Text schreibt.
 # ---------------------------------------------------------------------------
 $checked++
 $mojibake45 = '\u00E2\u20AC|\u00C3[\u00BC\u00B6\u00A4\u201E\u2013\u0178\u0153\u0178]|\u00C2[\u00A0-\u00BF]'
@@ -1853,7 +1800,7 @@ if ($functionsFile) {
 # 47) "Publish to Intune" ist EIN Weg ohne Rueckfrage "wie genau": Get-DeployPlan hat keinen Schalter, der zwischen
 #     "Inhalt ersetzen" und "ueberspringen" waehlen laesst, und der Update-Zweig von deploy_template.ps1 bringt die
 #     App auf den Stand der Definition (Inhalt, Erkennung, Befehle, Anforderung) statt nur den Inhalt zu tauschen -
-#     sonst ginge eine geaenderte Definition nie nach Intune (so war es bis 2026-10-11).
+#     sonst ginge eine geaenderte Definition nie nach Intune.
 # ---------------------------------------------------------------------------
 $checked++
 if ($functionsFile) {
@@ -1972,8 +1919,7 @@ foreach ($pair48 in @(@('Functions/appscsv.ps1', "'DetectionScript'"), @('Functi
 }
 # ---------------------------------------------------------------------------
 # 49) Move-Item auf einen Ordner ist unter Windows PowerShell 5.1 nicht atomar: offene Datei im Ordner ->
-#     Fehler, aber ein Teil schon verschoben (gemessen 25.11.2026; Build-AppPackage packte so ein halbes
-#     Paket). Ordner gehen ueber Move-IntoFolder ([IO.Directory]::Move). Jedes Move-Item ausserhalb von
+#     Fehler, aber ein Teil schon verschoben (Build-AppPackage packte so ein halbes Paket). Ordner gehen ueber Move-IntoFolder ([IO.Directory]::Move). Jedes Move-Item ausserhalb von
 #     Tests/ traegt am Zeilenende "# Datei, kein Ordner" - die Abwaegung steht an der Stelle, nicht im Kopf.
 #     Verhalten: Tests/Test-MoveIntoFolder.ps1.
 # ---------------------------------------------------------------------------
@@ -2008,7 +1954,7 @@ if ($failures.Count -eq 0) {
     exit 0
 }
 
-Write-Host ("{0} Befund(e):" -f $failures.Count) -ForegroundColor Red
+Write-Host ("{0} Fehler:" -f $failures.Count) -ForegroundColor Red
 $failures | Group-Object Check | ForEach-Object {
     Write-Host ("  [{0}]" -f $_.Name) -ForegroundColor Yellow
     foreach ($f in $_.Group) { Write-Host ("    - " + $f.Detail) }

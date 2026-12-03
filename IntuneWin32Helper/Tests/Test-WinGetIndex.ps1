@@ -8,7 +8,7 @@
     Abruf (Save-WinGetIndexSource) liefert diese msix. Geprueft wird:
 
       1. Update-WinGetIndex nimmt index.db aus der msix, zaehlt die Pakete RICHTIG (ein Ergebnis aus
-         genau einer Zeile darf nicht in seine Spalten zerfallen: COUNT(*)=4 war einmal '4' -> 52),
+         genau einer Zeile darf nicht in seine Spalten zerfallen),
          liest die Schemaversion in der richtigen Reihenfolge (major.minor) und schreibt index.json.
       2. Ein kaputter Download (keine index.db in der msix, keine Datenbank) laesst den vorhandenen
          Index unberuehrt.

@@ -3,12 +3,11 @@
     Verhaltenstest: Read-TenantWin32Apps und Get-TenantAppAssignmentInfo lesen direkt ueber Graph.
 
     .DESCRIPTION
-    Beides stand zuerst auf den Cmdlets des Moduls IntuneWin32App (1.5.0) und lieferte im Feldtest
-    (2026-10-10) falsche Antworten:
-      - Get-IntuneWin32App fuehrte eine gerade angelegte App erst nach 40 bis 120 Sekunden;
-        die einfache Liste (ohne Filter isof) schon nach wenigen. Ein zweiter Deploy in dieser
-        Luecke haette eine Dublette angelegt.
-      - Get-IntuneWin32AppAssignment meldete fuer eine App mit einer "alle Benutzer"-Zuweisung keine.
+    Die Cmdlets des Moduls IntuneWin32App (1.5.0) liefern dafuer falsche Antworten:
+      - Get-IntuneWin32App fuehrt eine gerade angelegte App erst nach bis zu zwei Minuten;
+        die einfache Liste (ohne Filter isof) schon nach wenigen Sekunden. Ein zweiter Deploy in
+        dieser Luecke legte eine Dublette an.
+      - Get-IntuneWin32AppAssignment meldet fuer eine App mit einer "alle Benutzer"-Zuweisung keine.
     Geprueft wird, ohne Netz (Invoke-RestMethod ist nachgebaut): nur Win32-Apps kommen zurueck, alle
     Seiten werden gelesen, ohne Token und bei einem Graph-Fehler ist das Ergebnis "nicht gelesen"
     ($null bzw. Known = $false) und nicht "leer" bzw. "0", und die Zuweisungen werden gezaehlt.

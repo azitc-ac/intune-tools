@@ -3,9 +3,9 @@
     Verhaltenstest: Move-IntoFolder (Functions\package.ps1) verschiebt ganz oder gar nicht.
 
     .DESCRIPTION
-    Build-AppPackage legt die frische PSADT-Vorlage eine Ebene tiefer nach \in. Mit Move-Item war das
+    Build-AppPackage legt die frische PSADT-Vorlage eine Ebene tiefer nach \in. Move-Item ist dafuer
     unter Windows PowerShell 5.1 nicht atomar: eine offene Datei in einem Vorlagenordner (FileShare
-    Read, ohne Delete) -> Fehler, aber ein Teil schon verschoben, und der Bau lief weiter. Ein
+    Read, ohne Delete) -> Fehler, aber ein Teil schon verschoben, und der Bau liefe weiter. Ein
     Arbeitsverzeichnis im Ordner findet das NICHT - es braucht eine offene Datei.
 
       1. Ohne Sperre: alle Eintraege (Ordner und Datei) liegen danach in \in.
@@ -85,7 +85,7 @@ try {
         $mutant = $fn.Extent.Text.Replace($needle, 'Move-Item -LiteralPath $item.FullName -Destination $target -ErrorAction Stop')
         Test-That (-not (Test-OpenFileCase $mutant 'mutant')) "Mutante mit Move-Item blieb unentdeckt ($script:lastDetail)"
     } else {
-        [Console]::WriteLine("SKIP Gegenprobe und Mutante (PS $($PSVersionTable.PSVersion), gemessen nur 5.1)")
+        [Console]::WriteLine("SKIP Gegenprobe und Mutante (PS $($PSVersionTable.PSVersion), nur unter 5.1 nachgestellt)")
     }
 }
 finally {

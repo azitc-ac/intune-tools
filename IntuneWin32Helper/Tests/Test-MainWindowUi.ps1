@@ -60,7 +60,7 @@ if ($Child) {
     }
 
     # Szenario "confirm-owner": die Meldung mit Fehler-Symbol ueber einem Elternfenster (-Owner) -
-    # der Weg der Fehlermeldungen aus Einstellungen und Tenants, frueher ein MessageBox.
+    # der Weg der Fehlermeldungen aus Einstellungen und Tenants.
     if ($Scenario -eq 'confirm-owner') {
         Add-Type -AssemblyName WindowsBase, PresentationCore, PresentationFramework
         $parent = New-Object System.Windows.Window
@@ -586,7 +586,7 @@ try {
     if ($r) { Test-That 'close: the action is Cancel' ($r.Action -eq 'Cancel') "was '$($r.Action)'" }
 }
 catch {
-    # Ein unbehandelter Fehler ist ein Befund - sonst bliebe nur eine Ausnahme ohne FAIL-Zeile.
+    # Ein unbehandelter Fehler zaehlt als Fehlschlag - sonst bliebe nur eine Ausnahme ohne FAIL-Zeile.
     $null = $script:Failures.Add(("unhandled error in the test run: {0} (line {1})" -f $_.Exception.Message, $_.InvocationInfo.ScriptLineNumber))
 }
 finally {

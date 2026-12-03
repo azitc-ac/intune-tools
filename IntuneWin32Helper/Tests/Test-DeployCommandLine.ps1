@@ -3,9 +3,9 @@
     Verhaltenstest: Installationsbefehl mit und ohne ServiceUI (Apps.csv "Interactive").
 
     .DESCRIPTION
-    Im Feld (2026-09-28/29) lief jede App ueber ServiceUI mit -DeployMode Silent.
-    PSADT zeigte so nie einen Dialog, aber Greenshots Setup startete die App
-    danach als SYSTEM auf dem Desktop des Benutzers.
+    Liefe jede App ueber ServiceUI mit -DeployMode Silent, zeigte PSADT nie einen
+    Dialog, aber ein Setup, das die App am Ende startet, startete sie als SYSTEM
+    auf dem Desktop des Benutzers.
 
     Erwartet:
       Standard (leer)      -> kein ServiceUI, -DeployMode Silent

@@ -14,7 +14,7 @@
       3. Das Modul warnt bei einem fehlgeschlagenen Loeschen nur (kein throw). Das Ergebnis
          unterscheidet darum Removed / StillListed / Failed / Unverified - "Kommando lief durch"
          wird nicht als "App ist weg" gemeldet.
-      Ein "Rebuild" (bauen, loeschen, neu anlegen) gibt es nicht mehr: "Publish to Intune" aktualisiert eine
+      Ein "Rebuild" (bauen, loeschen, neu anlegen) gibt es nicht: "Publish to Intune" aktualisiert eine
       vorhandene App an Ort und Stelle und laesst die Zuweisungen stehen (Test-DeployPlan.ps1).
 
     Das Modul wird nachgebaut (Remove-IntuneWin32App, Get-IntuneWin32AppAssignment, mit dem
@@ -43,7 +43,7 @@ $null = New-Item -ItemType Directory -Force -Path $packets
 
 function New-App([string]$name, [string]$version, [string]$id = '', [string]$content = '1', [string]$state = 'published') {
     [pscustomobject]@{ id = $(if ($id) { $id } else { "id-$name-$version" }); displayName = $name; displayVersion = $version; publishingState = $state
-                       committedContentVersion = $content; createdDateTime = '2026-10-01T10:00:00Z' }
+                       committedContentVersion = $content; createdDateTime = '2024-01-01T10:00:00Z' }
 }
 function New-TestPackage([string]$name, [string]$version) {
     $folder = Join-Path $packets "$name - $version"
@@ -72,7 +72,7 @@ function Remove-IntuneWin32App {
     }
     $script:tenantApps = @($script:tenantApps | Where-Object { $_.id -ne $ID })
 }
-# Zuweisungen kommen direkt von Graph (das Modul-Cmdlet meldete im Feld eine "alle Benutzer"-Zuweisung
+# Zuweisungen kommen direkt von Graph (das Modul-Cmdlet meldet eine "alle Benutzer"-Zuweisung
 # nicht): Invoke-RestMethod nachgebaut, mit dem Header des Moduls.
 $global:AuthenticationHeader = @{ Authorization = 'Bearer test' }
 function Invoke-RestMethod {
@@ -131,7 +131,7 @@ try {
             (New-App 'Ghost' '1.0' 'ghost-1' '' 'notPublished'),
             (New-App 'Unrelated' '9.9')
         )
-        # 'dup-a': genau EINE Zuweisung (Feldfund: eine einzelne "alle Benutzer"-Zuweisung wurde als 0 gemeldet)
+        # 'dup-a': genau EINE Zuweisung (eine einzelne "alle Benutzer"-Zuweisung darf nicht als 0 erscheinen)
         $script:assignments = @{ 'id-Have-1.0' = @([pscustomobject]@{ GroupName = 'g1' }, [pscustomobject]@{ GroupName = 'g2' }); 'dup-a' = @([pscustomobject]@{ target = 'allLicensedUsers' }) }
     }
     & $resetTenant

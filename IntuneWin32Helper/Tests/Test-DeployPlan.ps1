@@ -3,9 +3,9 @@
     Verhaltenstest: ein Deploy legt keine Dublette an, weil niemand nachgesehen hat.
 
     .DESCRIPTION
-    Das erzeugte deploy.ps1 legte im Bulk-Lauf IMMER eine neue App an - auch wenn dieselbe
-    App in derselben Version schon in Intune lag. Seit Stufe 3 entscheidet das Tool vorher
-    (Get-DeployPlan) und gibt die Entscheidung an das deploy.ps1 weiter (-Mode). Geprueft wird,
+    Ohne vorherige Entscheidung legte das erzeugte deploy.ps1 im Bulk-Lauf IMMER eine neue App
+    an - auch wenn dieselbe App in derselben Version schon in Intune liegt. Darum entscheidet das
+    Tool vorher (Get-DeployPlan) und gibt die Entscheidung an das deploy.ps1 weiter (-Mode). Geprueft wird,
     ohne Tenant und ohne Netz:
 
       1. Inventar: Intune-Apps werden nach Name UND Version abgeglichen. Zwei Versionen derselben
@@ -83,7 +83,7 @@ try {
     Test-That ($byKey['Exact - 1.0'].IntuneSame.Count -eq 1)                "inventory: Exact has $($byKey['Exact - 1.0'].IntuneSame.Count) same-version apps, expected 1"
     Test-That ($byKey['Newer - 2.0'].Intune -eq 'other version: 1.0')       "inventory: other version only: '$($byKey['Newer - 2.0'].Intune)'"
     Test-That ($byKey['Newer - 2.0'].Next -eq 'publish (new version)') "inventory: Newer next step '$($byKey['Newer - 2.0'].Next)'"
-    # Zwei Versionen derselben App sind KEINE Dubletten (frueher: "yes (2x)" und "check duplicates").
+    # Zwei Versionen derselben App sind KEINE Dubletten (also nicht "yes (2x)" und "check duplicates").
     Test-That ($byKey['Multi - 1.0'].Intune -eq 'yes' -and $byKey['Multi - 2.0'].Intune -eq 'yes') "inventory: two versions of one app flagged: '$($byKey['Multi - 1.0'].Intune)' / '$($byKey['Multi - 2.0'].Intune)'"
     Test-That ($byKey['Twin - 1.0'].Intune -eq 'yes (2x)')                  "inventory: same name+version twice: '$($byKey['Twin - 1.0'].Intune)'"
     Test-That ($byKey['NoVer - 1.0'].Intune -eq 'other version: (none)')    "inventory: app without displayVersion: '$($byKey['NoVer - 1.0'].Intune)'"
@@ -97,11 +97,11 @@ try {
     Test-That ($plan['Absent - 1.0'].Action -eq 'Create')                   "plan: absent app is '$($plan['Absent - 1.0'].Action)', expected Create"
     Test-That ($plan['Newer - 2.0'].Action -eq 'Create' -and $plan['Newer - 2.0'].Reason -match '1\.0') "plan: new version of an app in Intune: '$($plan['Newer - 2.0'].Action)' / '$($plan['Newer - 2.0'].Reason)'"
     Test-That ($plan['NoVer - 1.0'].Action -eq 'Create')                    "plan: app without a version in Intune is '$($plan['NoVer - 1.0'].Action)', expected Create (different version)"
-    # Genau eine App mit Inhalt: Update (kein "wie genau?" mehr) - mit der Id der App.
+    # Genau eine App mit Inhalt: Update (ohne Rueckfrage "wie genau?") - mit der Id der App.
     Test-That ($plan['Exact - 1.0'].Action -eq 'Update' -and $plan['Exact - 1.0'].UpdateAppId -eq 'id-Exact-1.0') "plan: existing app is '$($plan['Exact - 1.0'].Action)' id '$($plan['Exact - 1.0'].UpdateAppId)', expected Update with its id"
     Test-That ($plan['Multi - 1.0'].Action -eq 'Update' -and $plan['Multi - 2.0'].Action -eq 'Update') "plan: both versions exist, expected two Updates"
     Test-That ($plan['Twin - 1.0'].Action -eq 'Skip' -and $plan['Twin - 1.0'].Reason -match 'duplicate' -and -not $plan['Twin - 1.0'].UpdateAppId) "plan: duplicates: '$($plan['Twin - 1.0'].Action)' / '$($plan['Twin - 1.0'].Reason)'"
-    Test-That ($null -eq $plan['Exact - 1.0'].PSObject.Properties['Replaceable']) "plan: the old 'Replaceable' choice is still there"
+    Test-That ($null -eq $plan['Exact - 1.0'].PSObject.Properties['Replaceable']) "plan: a 'Replaceable' choice exists - Publish decides by state without a second question"
 
     New-TestPackage 'Ghost' '1.0'    # bleibt fuer Abschnitt 4 stehen
     $ghostInv = @(Get-AppInventory -Definitions @([pscustomobject]@{ DisplayName = 'Ghost'; Version = '1.0' }) -PacketRoot $packets -RootDir $rootDir `

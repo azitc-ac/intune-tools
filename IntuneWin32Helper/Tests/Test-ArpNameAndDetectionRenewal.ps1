@@ -4,13 +4,15 @@
     Regel wie die Erkennung (detection.ps1 wird nur beim Bau geschrieben).
 
     .DESCRIPTION
-    Befunde (2026-09-29):
+    Hintergrund:
       - Uninstall-ADTApplication -Name '<Name>' vergleicht in PSADT 4 per
         'Contains' und entfernt JEDEN Treffer; die Erkennung prueft "beginnt mit".
-      - Intune-Name und Name in der Programmliste weichen ab (Feldtest-Namen,
-        VC++ "v14"). Die Erkennung musste von Hand angepasst werden.
-      - Ein Paket aus einer aelteren Vorlage wird nicht mehr an Ort und Stelle erneuert (Update-DeployScript ist
-        weg): Build package baut es neu, detection.ps1 inklusive.
+        Deshalb nutzt die Deinstallation dieselbe Praefix-Regel.
+      - Intune-Name und Name in der Programmliste koennen abweichen (z. B. eigene
+        Testnamen, VC++ "v14"). Ohne eigenen Suchnamen muesste die Erkennung von
+        Hand angepasst werden.
+      - Ein Paket aus einer aelteren Vorlage wird nicht an Ort und Stelle erneuert:
+        Build package baut es neu, detection.ps1 inklusive.
 
     Laeuft ohne Netz, ohne GUI und ohne Tenant; schreibt nur in %TEMP%.
 #>

@@ -151,8 +151,8 @@ try {
     if ((Get-AppsCsvColumns -Definitions @($nasty)) -notcontains 'MyColumn') { $problems += "Get-AppsCsvColumns: own column not offered to the editor" }
 
     # Reihenfolge: nach Name sortiert, gleiche Namen behalten ihre Eingabereihenfolge. Ein zweiter
-    # Sortierschluessel (Version) vertauschte frueher zwei Zeilen gleichen Namens bei jedem Speichern
-    # ("LatestAvailable" vor "140.0" wurde zu "140.0" vor "LatestAvailable") - Rauschen im git diff.
+    # Sortierschluessel (Version) wuerde zwei Zeilen gleichen Namens bei jedem Speichern vertauschen
+    # ("LatestAvailable" vor "140.0" wuerde zu "140.0" vor "LatestAvailable") - Rauschen im git diff.
     $orderRows = @(
         [pscustomobject]@{ DisplayName = 'Zed';   Version = 'LatestAvailable' },
         [pscustomobject]@{ DisplayName = 'Alpha'; Version = '1.0' },

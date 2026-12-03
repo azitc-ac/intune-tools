@@ -7,10 +7,10 @@
     das Token-Ablaufdatum per
       [DateTimeOffset]::Parse($Global:AccessToken.ExpiresOn.ToString(), InvariantCulture, AssumeUniversal)
     ToString() formatiert in der Kultur des Rechners. Unter de-DE wirft das ab
-    dem 13. eines Monats - im Feld (2026-09-28) scheiterte so jeder Upload.
+    dem 13. eines Monats - ohne Huelle scheitert dann jeder Upload.
 
     Der Test erzwingt de-DE und einen 28. als Datum, damit er auf JEDEM Rechner
-    aussagekraeftig ist, auch unter en-US in einer Linux-Cloud-Session. Er prueft
+    aussagekraeftig ist, auch unter en-US oder auf Linux. Er prueft
     zuerst, dass der Nachbau den Fehler ohne Huelle wirklich zeigt - sonst waere
     ein gruener Lauf wertlos.
 

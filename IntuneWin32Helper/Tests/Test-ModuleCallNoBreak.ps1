@@ -4,14 +4,14 @@
 
     .DESCRIPTION
     Das Modul IntuneWin32App beendet Fehlerpfade mit "Write-Warning ...; break".
-    Hier wird genau das nachgestellt: ein Stapel aus drei Apps wie in
-    createApps/deployApps, die mittlere bricht im "Modul" per break ab.
+    Hier wird genau das nachgestellt: ein Stapel aus drei Apps wie in einem
+    Bulk-Lauf, die mittlere bricht im "Modul" per break ab.
 
     Erwartet: App 1 und 3 laufen durch, App 2 landet als FAILED in der Liste.
-    Ohne die Schleife in Invoke-IntuneModuleCall endet der Stapel nach App 1
-    stillschweigend - so war es im Feld.
+    Ohne die Schleife in Invoke-IntuneModuleCall endete der Stapel nach App 1
+    stillschweigend.
 
-    Laeuft ohne Netz, ohne GUI und ohne Tenant (Bedingung des pre-commit-Hooks).
+    Laeuft ohne Netz, ohne GUI und ohne Tenant.
 #>
 $ErrorActionPreference = 'Stop'
 

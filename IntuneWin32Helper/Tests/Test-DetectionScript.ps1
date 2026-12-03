@@ -32,7 +32,7 @@ try {
     Test-That ((Get-AppsCsvColumns) -contains 'DetectionScript') 'Get-AppsCsvColumns does not know DetectionScript - the editor would not show it and Save-AppsCsv would drop it'
     $csvRoot = Join-Path $work 'csv'
     $null = New-Item -ItemType Directory -Force -Path $csvRoot
-    Save-AppsCsv -RootDir $csvRoot -Rows @([pscustomobject]@{ DisplayName = 'CbaHeartbeat'; Version = '1.1.1'; DetectionScript = 'C:\Repo\client\detect.ps1' })
+    Save-AppsCsv -RootDir $csvRoot -Rows @([pscustomobject]@{ DisplayName = 'SampleApp'; Version = '1.1.1'; DetectionScript = 'C:\Repo\client\detect.ps1' })
     $back = @(Read-AppsCsv -RootDir $csvRoot)
     Test-That ($back.Count -eq 1 -and $back[0].DetectionScript -eq 'C:\Repo\client\detect.ps1') 'DetectionScript did not survive save and read'
 

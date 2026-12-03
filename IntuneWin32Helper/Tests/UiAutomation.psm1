@@ -1,9 +1,9 @@
 ﻿<#
-    IntuneWin32Helper - a small UI Automation driver for the WPF dialogs (taken over from SCCMAppHelper).
+    IntuneWin32Helper - a small UI Automation driver for the WPF dialogs.
 
     Used by Test-MainWindowUi.ps1 to run a dialog and operate it from a second
-    process, so the dialogs are covered by something other than "it looked
-    right when I clicked it".
+    process, so the dialogs are covered by an automated test rather than by
+    manual clicking.
 
     Two things are worth knowing before writing a test with this:
 

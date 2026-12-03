@@ -3,11 +3,11 @@
     Verhaltenstest: Spalte Architecture -> "--architecture" NUR beim winget install.
 
     .DESCRIPTION
-    Fuer PDF24 Creator auf ARM64 (2026-11-23) sollte winget den arm64-Installer
-    nehmen. Die Spalte Architecture setzte bis dahin nur die Intune-Anforderung;
-    WinGetParams gilt fuer Install UND Uninstall, und winget uninstall kennt
-    --architecture nicht (MS-Doku uninstall.md) - ueber WinGetParams waere der
-    Uninstall gebrochen.
+    Auf ARM64 soll winget den arm64-Installer nehmen. Die Spalte Architecture
+    setzt deshalb neben der Intune-Anforderung auch "--architecture" beim Install.
+    Ueber WinGetParams ginge das nicht: WinGetParams gilt fuer Install UND
+    Uninstall, und winget uninstall kennt --architecture nicht (MS-Doku
+    uninstall.md) - der Uninstall waere gebrochen.
 
     Erwartet (erzeugte Argumente, so wie sie im Paket ausgewertet werden):
       arm64 / x64 / x86           -> Install hat "--architecture <wert>"

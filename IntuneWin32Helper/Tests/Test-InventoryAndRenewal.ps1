@@ -4,12 +4,11 @@
     und ein inhaltsloser Intune-Eintrag faellt im Inventar auf.
 
     .DESCRIPTION
-    Zwei Befunde aus dem Feld (2026-09-28, Test-Tenant):
-      1. Update-DeployScript erneuerte nur Skripte OHNE $Tenant - das kennt schon
-         die Vorlage von 2.0.0. Das Inventar zeigte "outdated"/"unstamped", beim
-         Verteilen blieb trotzdem das alte Skript. Vorlagen-Korrekturen kamen bei
-         bestehenden Paketen nie an.
-      2. Eine App ohne Inhalt (fehlgeschlagener Upload) stand im Inventar als
+    Geprueft wird:
+      1. Ein Paket aus einer aelteren oder ungestempelten Vorlage steht im Inventar
+         als "outdated"/"unstamped" und muss neu gebaut werden, bevor es verteilt
+         wird - sonst kaemen Vorlagen-Korrekturen bei bestehenden Paketen nie an.
+      2. Eine App ohne Inhalt (fehlgeschlagener Upload) steht im Inventar nicht als
          Intune "yes" und Next "up to date".
 
     Laeuft ohne Netz, ohne GUI und ohne Tenant; schreibt nur in %TEMP%.
@@ -49,13 +48,13 @@ try {
     }
 
     # 1-3) Die Vorlage eines Pakets: veralteter Stempel, kein Stempel, aktueller Stempel. Ein Paket, dessen Vorlage nicht
-    #      die aktuelle ist, wird nicht an Ort und Stelle erneuert (Update-DeployScript ist weg), sondern mit Build package
+    #      die aktuelle ist, wird nicht an Ort und Stelle erneuert, sondern mit Build package
     #      neu gebaut: das Inventar nennt den Grund (BuildReason) und Next, die Knoepfe rechts davon sind gesperrt.
     $old  = New-Package 'Outdated' '# ToolTemplateFingerprint: 000000000000'
     $unst = New-Package 'Unstamped' ''
     $cur  = New-Package 'Current' ("# ToolTemplateFingerprint: $current")
     if (-not ([IO.File]::ReadAllText($old) -match '\$Tenant')) { $problems += "setup: package does not know -Tenant, test would prove nothing" }
-    if (Get-Command -Name Update-DeployScript -ErrorAction SilentlyContinue) { $problems += 'Update-DeployScript exists again: a package is only made by Build package' }
+    if (Get-Command -Name Update-DeployScript -ErrorAction SilentlyContinue) { $problems += 'Update-DeployScript exists: a package is only made by Build package' }
     $tplDefs = @('Outdated', 'Unstamped', 'Current') | ForEach-Object { [pscustomobject]@{ DisplayName = $_; Version = '1.0' } }
     $tplInv = @(Get-AppInventory -Definitions $tplDefs -PacketRoot $work -RootDir $rootDir -IntuneApps @() 6>$null)
     $tplRow = @{}; foreach ($x in $tplInv) { $tplRow[$x.AppName] = $x }
@@ -71,7 +70,7 @@ try {
     if ($stCur.Build -or -not $stCur.Publish) { $problems += "current: Build=$($stCur.Build) Publish=$($stCur.Publish), expected Publish only" }
     # 4) Inventar: Inhaltsloser Eintrag faellt auf
     # Was die Zeile "up to date" nennen darf: nur eine App, deren Vermerk den Stempel der Definition von heute traegt.
-    # Eine App ohne Stempel (vom alten Werkzeug, von Hand) oder mit dem Stempel einer anderen Definition ist es nicht.
+    # Eine App ohne Stempel (aeltere Tool-Version, von Hand) oder mit dem Stempel einer anderen Definition ist es nicht.
     $stampOf = { param($name) Get-DefinitionFingerprint -Record ([pscustomobject]@{ DisplayName = $name; Version = '1.0' }) -RootDir $rootDir }
     $null = New-Package 'IntNoStamp' ("# ToolTemplateFingerprint: $current")
     $null = New-Package 'IntOldStamp' ("# ToolTemplateFingerprint: $current")

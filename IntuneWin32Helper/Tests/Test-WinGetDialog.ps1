@@ -3,7 +3,7 @@
     Bedient den WinGet-Suchdialog ueber UI Automation, wie ein Mensch es tut.
 
     .DESCRIPTION
-    Der Dialog (Show-WinGetSearchDialog, Muster aus SCCMAppHelper) laeuft in einem zweiten Prozess
+    Der Dialog (Show-WinGetSearchDialog) laeuft in einem zweiten Prozess
     mit einer kleinen kuratierten Liste und einer Ersatzsuche; der Test bedient ihn und liest, was er
     zurueckgegeben hat. Geprueft wird:
 

@@ -3,8 +3,8 @@
     Verhaltenstest: Apps, die nur in Intune liegen, haben eine eigene Zeile - und fremde sind erkennbar.
 
     .DESCRIPTION
-    Stufe 5. Das Inventar kannte nur Definitionen und Pakete; was im Tenant liegt, ohne dass das Tool
-    davon weiss, war unsichtbar. Geprueft wird, ohne Tenant:
+    Kennte das Inventar nur Definitionen und Pakete, bliebe unsichtbar, was im Tenant liegt, ohne dass
+    das Tool davon weiss. Geprueft wird, ohne Tenant:
 
       1. Eine App im Tenant ohne Definition und ohne Paket bekommt eine Zeile (IntuneOnly), Schluessel
          "<Name> - <Version>" wie sonst.
@@ -35,7 +35,7 @@ $null = New-Item -ItemType Directory -Force -Path (Join-Path $work 'packets')
 
 function New-App([string]$name, [string]$version, [string]$notes = '', [string]$id = '') {
     [pscustomobject]@{ id = $(if ($id) { $id } else { "id-$name-$version" }); displayName = $name; displayVersion = $version
-                       notes = $notes; publishingState = 'published'; committedContentVersion = '1'; createdDateTime = '2026-10-01T10:00:00Z' }
+                       notes = $notes; publishingState = 'published'; committedContentVersion = '1'; createdDateTime = '2024-01-01T10:00:00Z' }
 }
 $marker = 'Created by IntuneWin32Helper 2.0.9'
 

@@ -4,7 +4,7 @@
 
     .DESCRIPTION
     "Cannot validate argument on parameter 'Path'" sagt nicht, welcher der vielen Aufrufe eines Laufs
-    ihn ausgeloest hat (Muster aus SCCMAppHelper: Format-ErrorDetail). Geprueft wird:
+    ihn ausgeloest hat - darum haengt Format-ErrorDetail die Fundstelle an. Geprueft wird:
 
       1. Format-ErrorDetail haengt "(<datei>:<zeile>)" aus dem ErrorRecord an die Meldung; ohne
          Fundstelle im Fehler bleibt die Meldung unveraendert.
