@@ -203,13 +203,14 @@ function Get-InstallCommandsForFile {
         File = (Get-Item -LiteralPath $Path)
     }
     $name = $installer.File.Name
+    $quotedName = $name.Replace("'", "''")   # steht im Befehl in einfachen Anfuehrungszeichen
 
     if ($installer.Kind -eq 'msi') {
         return [pscustomobject]@{
             Engine    = 'msi'
             FileName  = $name
-            Install   = "Start-ADTMsiProcess -Action Install -FilePath '$name'"
-            Uninstall = "Start-ADTMsiProcess -Action Uninstall -FilePath '$name'"
+            Install   = "Start-ADTMsiProcess -Action Install -FilePath '$quotedName'"
+            Uninstall = "Start-ADTMsiProcess -Action Uninstall -FilePath '$quotedName'"
             Note      = ''
             Certain   = $true
         }
@@ -225,7 +226,7 @@ function Get-InstallCommandsForFile {
     # deinstalliert JEDEN Treffer (Uninstall-ADTApplication: foreach) - "Git"
     # wuerde auch "GitHub Desktop" entfernen, und Erkennung und Deinstallation
     # koennten verschiedene Eintraege treffen.
-    $install   = "Start-ADTProcess -FilePath '$name' -ArgumentList '$($engine.Install)'"
+    $install   = "Start-ADTProcess -FilePath '$quotedName' -ArgumentList '$($engine.Install)'"
     $uninstall = "Uninstall-ADTApplication -Name '$searchName*' -NameMatch 'Wildcard' -ApplicationType EXE -AdditionalArgumentList '$($engine.Uninstall)'"
     if ($engine.Note) {
         $install   += "   # " + $engine.Note
@@ -282,12 +283,12 @@ function Insert-Commands {
         [string[]]$Uninstall
     )
 
-    if (!(Test-Path $FilePath)) {
+    if (!(Test-Path -LiteralPath $FilePath)) {
         Write-Error "File '$FilePath' was not found."
         return
     }
 
-    $content = Get-Content $FilePath
+    $content = @(Get-Content -LiteralPath $FilePath)
     $newContent = @()
     $insertedMarkers = @{}
 
@@ -313,7 +314,8 @@ function Insert-Commands {
         }
     }
 
-    Set-Content -Path $FilePath -Value $newContent
+    # UTF-8 mit BOM: ohne -Encoding schreibt 5.1 in der ANSI-Codepage und ersetzt fremde Zeichen still
+    Set-Content -LiteralPath $FilePath -Value $newContent -Encoding UTF8
     Write-Host "Code successfully added after: $($insertedMarkers.Keys -join ', ')"
 }
 

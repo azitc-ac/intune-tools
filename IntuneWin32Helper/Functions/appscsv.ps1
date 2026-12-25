@@ -81,6 +81,59 @@ function Save-AppsCsv {
     }
 }
 
+function Get-AppRecordProblem {
+    <#
+        Der Grund, warum aus diesem Datensatz kein brauchbares Paket wird, sonst $null. Gemeinsam benutzt vom Editor
+        (Test-AppRecord) und von Build-AppPackage - Apps.csv wird auch von Hand bearbeitet, und ohne diese Pruefung fiel
+        ein falscher Wert erst beim Packen, beim Upload oder auf dem Client auf.
+    #>
+    [CmdletBinding()]
+    param([Parameter(Mandatory = $true)]$Record)
+
+    $name    = [string]$Record.DisplayName
+    $version = [string]$Record.Version
+    if (-not $name.Trim())    { return 'DisplayName is empty - the application name and the package folder come from it.' }
+    if (-not $version.Trim()) { return 'Version is empty - use LatestAvailable for a WinGet app.' }
+
+    # Name und Version bilden den Ordnernamen
+    foreach ($field in 'DisplayName', 'Version') {
+        $value = [string]$Record.$field
+        # [ ] und ` sind im Ordnernamen erlaubt, aber Platzhalterzeichen der PowerShell-Pfade: PSADT und IntuneWin32App faenden den Ordner nicht
+        $notAllowed = [System.IO.Path]::GetInvalidFileNameChars() + [char[]]'[]`'
+        $bad = @($value.ToCharArray() | Where-Object { $notAllowed -contains $_ } | Select-Object -Unique)
+        if ($bad.Count -gt 0) {
+            $shown = ($bad | ForEach-Object { if ([int]$_ -lt 32) { 'control character {0}' -f [int]$_ } else { [string]$_ } }) -join ' '
+            return ("{0} '{1}' contains characters that cannot be used for the package folder: {2}" -f $field, $value, $shown)
+        }
+    }
+    if ($version -match '[. ]$') { return "Version '$version' ends with a dot or a space - Windows drops it from the folder name." }
+
+    $id = ([string]$Record.ProgramID).Trim()
+    if ($version.Trim() -eq 'LatestAvailable' -and -not $id) { return 'ProgramID is empty - LatestAvailable needs the WinGet id of the app.' }
+    if ($id -match '["''`$;|&<>\s\u201C-\u201E\u2018-\u201B]') { return "ProgramID '$id' is not a WinGet id - quotes, spaces and shell characters are not allowed." }
+
+    $choices = Get-RequirementRuleChoices
+    foreach ($rule in @{ Field = 'Architecture'; Valid = $choices.Architecture }, @{ Field = 'MinimumOS'; Valid = $choices.MinimumOS }) {
+        $value = ([string]$Record.($rule.Field)).Trim()
+        if ($value -and $rule.Valid -notcontains $value) {
+            return ("{0} '{1}' is not a valid value. Allowed: {2} (or empty for the default)." -f $rule.Field, $value, ($rule.Valid -join ', '))
+        }
+    }
+
+    # Die Befehle landen woertlich in Invoke-AppDeployToolkit.ps1
+    foreach ($field in 'InstallCmd', 'UninstallCmd') {
+        $code = [string]$Record.$field
+        if (-not $code.Trim()) { continue }
+        $tokens = $null; $errors = $null
+        $null = [System.Management.Automation.Language.Parser]::ParseInput($code, [ref]$tokens, [ref]$errors)
+        if (@($errors).Count -gt 0) {
+            return ("{0} is not valid PowerShell, line {1}: {2}" -f $field, $errors[0].Extent.StartLineNumber, $errors[0].Message)
+        }
+    }
+
+    return (Get-DetectionConflict -Record $Record)
+}
+
 function Test-AppRecord {
     <# Liefert den Grund, warum ein Datensatz so nicht gespeichert werden soll, sonst $null. #>
     [CmdletBinding()]
@@ -91,11 +144,8 @@ function Test-AppRecord {
 
     $name    = ([string]$Record.DisplayName).Trim()
     $version = ([string]$Record.Version).Trim()
-    if (-not $name)    { return 'DisplayName is empty - the application name and the package folder come from it.' }
-    if (-not $version) { return 'Version is empty - use LatestAvailable for a WinGet app.' }
-
-    $conflict = Get-DetectionConflict -Record $Record
-    if ($conflict) { return $conflict }
+    $problem = Get-AppRecordProblem -Record $Record
+    if ($problem) { return $problem }
 
     $clash = @(@($Others) | Where-Object { ([string]$_.DisplayName).Trim() -eq $name -and ([string]$_.Version).Trim() -eq $version })
     if ($clash.Count -gt 0) {

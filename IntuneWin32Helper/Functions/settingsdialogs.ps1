@@ -2,6 +2,19 @@
 #  Einstellungen und Tenants.
 # ============================================================================
 
+function Get-SecretState {
+    <# Was die Tenant-Liste statt des Geheimnisses zeigt. #>
+    param([AllowNull()][AllowEmptyString()][string]$Secret)
+    if ($Secret) { return '(set)' }
+    return '(empty)'
+}
+
+function New-TenantGridItem {
+    <# Eine Zeile der Tenant-Liste: clientSecret traegt den Wert zum Speichern, gezeigt wird nur secretState. #>
+    param([string]$Name, [string]$AppId, [AllowNull()][AllowEmptyString()][string]$ClientSecret)
+    [PSCustomObject]@{ name = $Name; appid = $AppId; clientSecret = $ClientSecret; secretState = (Get-SecretState -Secret $ClientSecret) }
+}
+
 function Edit-SettingsDialog {
     [CmdletBinding()]
     param(
@@ -187,7 +200,7 @@ function Edit-SettingsDialog {
 
     $colTName   = New-Object Windows.Controls.DataGridTextColumn; $colTName.Header   = "name";         $colTName.Binding   = New-Object Windows.Data.Binding("name")
     $colTAppId  = New-Object Windows.Controls.DataGridTextColumn; $colTAppId.Header  = "appid";        $colTAppId.Binding  = New-Object Windows.Data.Binding("appid")
-    $colTSecret = New-Object Windows.Controls.DataGridTextColumn; $colTSecret.Header = "clientSecret"; $colTSecret.Binding = New-Object Windows.Data.Binding("clientSecret"); $colTSecret.Width = 260
+    $colTSecret = New-Object Windows.Controls.DataGridTextColumn; $colTSecret.Header = "clientSecret"; $colTSecret.Binding = New-Object Windows.Data.Binding("secretState"); $colTSecret.Width = 260; $colTSecret.IsReadOnly = $true   # nie der Klartext (Bildschirmfreigabe); aendern ueber Edit
 
     $null = $dgTenants.Columns.Add($colTName)
     $null = $dgTenants.Columns.Add($colTAppId)
@@ -197,7 +210,7 @@ function Edit-SettingsDialog {
     foreach ($t in $cfg.tenants) {
         $secret = ""
         if ($t.PSObject.Properties.Name -contains "clientSecret") { $secret = $t.clientSecret }
-        $tenantItems += [PSCustomObject]@{ name = $t.name; appid = $t.appid; clientSecret = $secret }
+        $tenantItems += New-TenantGridItem -Name $t.name -AppId $t.appid -ClientSecret $secret
     }
     $dgTenants.ItemsSource = $tenantItems
 
@@ -269,7 +282,7 @@ function Edit-SettingsDialog {
             $newTenant = Edit-TenantDialog -Owner $dlg
             if ($newTenant -ne $null) {
                 $list = @($dgTenants.ItemsSource)
-                $list += [PSCustomObject]@{ name = $newTenant.name; appid = $newTenant.appid; clientSecret = $newTenant.clientSecret }
+                $list += New-TenantGridItem -Name $newTenant.name -AppId $newTenant.appid -ClientSecret $newTenant.clientSecret
                 $dgTenants.ItemsSource = $null
                 $dgTenants.ItemsSource = $list
             }
@@ -293,6 +306,7 @@ function Edit-SettingsDialog {
                 $sel.name         = $edited.name
                 $sel.appid        = $edited.appid
                 $sel.clientSecret = $edited.clientSecret
+                $sel.secretState  = Get-SecretState -Secret $edited.clientSecret
                 $dgTenants.Items.Refresh()
             }
         } catch {
@@ -343,7 +357,7 @@ function Edit-SettingsDialog {
             foreach ($t in $cfg.tenants) {
                 $secret = ""
                 if ($t.PSObject.Properties.Name -contains "clientSecret") { $secret = $t.clientSecret }
-                $tenantItems += [PSCustomObject]@{ name = $t.name; appid = $t.appid; clientSecret = $secret }
+                $tenantItems += New-TenantGridItem -Name $t.name -AppId $t.appid -ClientSecret $secret
             }
             $dgTenants.ItemsSource = $null
             $dgTenants.ItemsSource = $tenantItems

@@ -64,7 +64,7 @@ function Get-TenantAppAssignmentInfo {
         $uri = 'https://graph.microsoft.com/beta/deviceAppManagement/mobileApps/{0}/assignments' -f $Id
         $pages = 0
         while ($uri -and $pages -lt 20) {
-            $response = Invoke-RestMethod -Method Get -Uri $uri -Headers $header -ErrorAction Stop
+            $response = Invoke-ToolGraphRequest -Uri $uri -Headers $header
             $count += @($response.value).Count
             $uri = [string]$response.'@odata.nextLink'
             $pages++

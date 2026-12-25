@@ -702,6 +702,44 @@ Assert ($r.via -eq 'sdk' -and $script:webCalls.Count -eq 0 -and -not $script:Dir
 $script:mgThrow = 'graph'; $err = $null
 try { Invoke-GaaGraph -Method GET -Uri 'https://graph.microsoft.com/v1.0/groups' } catch { $err = $_ }
 Assert ($err -and (Get-GraphErrorCode $err) -eq 'Forbidden' -and $script:webCalls.Count -eq 0 -and -not $script:DirectHttp) 'direct: an ordinary Graph error is passed on unchanged, no switch'
+# Throttling: the direct route has to retry itself; a write is repeated only after 429 (not executed)
+$script:waits = @(); $oldSleep = $script:Sleep; $script:Sleep = { param([int]$Seconds) $script:waits += $Seconds }
+$script:DirectHttp = $true; $script:GraphToken = @{ Token = 'tok'; ExpiresUtc = [datetime]::UtcNow.AddHours(1) }
+$script:webStatus = New-Object System.Collections.Queue
+function Invoke-WebRequest {
+    param($Method, $Uri, $Headers, $Body, $ContentType, [switch]$UseBasicParsing, $ErrorAction)
+    $script:webCalls.Add([PSCustomObject]@{ Method = $Method; Uri = $Uri })
+    $status = $script:webStatus.Dequeue()
+    if ($status -is [int]) {
+        $ex = [Exception]::new("($status)")
+        $ex | Add-Member -NotePropertyName Response -NotePropertyValue ([PSCustomObject]@{ StatusCode = $status; Headers = @{ 'Retry-After' = '4' } })
+        throw $ex
+    }
+    return [PSCustomObject]@{ RawContentStream = [System.IO.MemoryStream]::new([System.Text.Encoding]::UTF8.GetBytes($status)) }
+}
+function Get-RetryRun([string]$Method, $Replies) {
+    $script:webCalls.Clear(); $script:webStatus.Clear(); $script:waits = @()
+    foreach ($r in $Replies) { $script:webStatus.Enqueue($r) }
+    $ok = $true
+    try { $null = Invoke-GaaGraph -Method $Method -Uri 'https://graph.microsoft.com/v1.0/x' -Body $(if ($Method -eq 'POST') { '{}' } else { '' }) } catch { $ok = $false }
+    return "$ok/$($script:webCalls.Count)/$($script:waits -join ',')"
+}
+Assert ((Get-RetryRun 'GET' @(429, 503, '{}')) -eq 'True/3/4,4') 'direct: GET repeated after 429 and 503, waiting Retry-After'
+Assert ((Get-RetryRun 'GET' @(429, 429, 429, '{}')) -eq 'False/3/4,4') 'direct: three attempts at most'
+Assert ((Get-RetryRun 'POST' @(429, '{}')) -eq 'True/2/4') 'direct: POST repeated after 429 (not executed)'
+Assert ((Get-RetryRun 'POST' @(503, '{}')) -eq 'False/1/') 'direct: POST not repeated after 503 (may have been executed)'
+Assert ((Get-RetryRun 'GET' @(403, '{}')) -eq 'False/1/') 'direct: 403 not repeated'
+
+# The group search follows the pages: a tenant with more than one page of hits must not lose groups silently
+$script:webCalls.Clear(); $script:webStatus.Clear()
+$script:webStatus.Enqueue('{"value":[{"id":"2","displayName":"B"}],"@odata.nextLink":"https://graph.microsoft.com/v1.0/page2"}')
+$script:webStatus.Enqueue('{"value":[{"id":"1","displayName":"A"}]}')
+$groups = @(Search-Groups 'x')
+Assert ($groups.Count -eq 2 -and $groups[0].displayName -eq 'A' -and $script:webCalls[1].Uri -like '*page2') 'group search: all pages, sorted'
+$script:webStatus.Enqueue('{"value":[]}')
+Assert (@(Search-Groups '').Count -eq 0) 'group search: no hit is an empty list'
+$script:Sleep = $oldSleep
+
 Remove-Item Function:\Invoke-MgGraphRequest, Function:\Invoke-WebRequest
 $script:DirectHttp = $false; $script:GraphToken = $null
 

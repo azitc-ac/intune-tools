@@ -7,7 +7,7 @@ if (-not $rootDir) { $rootDir = (Get-Location).Path }
 # als Vermerk an jeder erzeugten App in Intune - dort sagt sie also, welcher
 # Build die App gebaut hat. Der Wert hier ist nur der Notnagel, falls die Datei
 # fehlt.
-$toolVersion = '2.0'
+$toolVersion = 'unknown'
 $versionFile = Join-Path $rootDir 'VERSION'
 if (Test-Path -LiteralPath $versionFile) {
     $fileVersion = (Get-Content -LiteralPath $versionFile -TotalCount 1).Trim()

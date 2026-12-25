@@ -4,6 +4,30 @@ See https://blog.zarenko.net/intune-apps-verteilen-leicht-gemacht/<br><br>
 ![The inventory: one row per app, definition and package left, the app in the tenant right](Docs/main-window.png)
 
 
+## Setup
+
+1. **Windows PowerShell 5.1** on Windows 10/11.
+2. **App registration** in the Entra admin center, one per tenant: *API permissions* > Microsoft Graph > **Application permissions** >
+   `DeviceManagementApps.ReadWrite.All`, then **Grant admin consent**. Under *Certificates & secrets* create a client secret and note
+   its expiry date - when it runs out, sign-in fails with an `AADSTS7000222` message.
+3. **Start** from this folder:
+   ```powershell
+   powershell.exe -ExecutionPolicy Bypass -File .\start-IntuneWin32Helper.ps1
+   ```
+4. Gear icon > tab **Tenants**: tenant name (`contoso.onmicrosoft.com`) or tenant id, application (client) id, client secret. Remove the
+   sample entries. As long as an entry still has the sample values, the tool says so and does not try to sign in.
+5. **Check tenant** shows step by step whether entry, sign-in, permission and read access are fine.
+
+What the tool fetches from the internet:
+
+- Missing PowerShell modules are installed **without asking** at the first start, from the PowerShell Gallery into the profile of the
+  current user: `IntuneWin32App`, `Microsoft.WinGet.Client`, `PSAppDeployToolkit`. To decide yourself, install them beforehand
+  (`Install-Module <name> -Scope CurrentUser`).
+- Packing needs `IntuneWinAppUtil.exe`. The module `IntuneWin32App` uses `%TEMP%\IntuneWinAppUtil.exe` and downloads it from
+  Microsoft's GitHub repository if it is not there - the version is not pinned and no hash is checked. Put a copy you have verified
+  there if you need that control.
+- The WinGet search index, and a logo when a row has a `logoURL`.
+
 ## The main window
 
 The tool starts with the inventory: one row per app, with the state of the three things that exist per app: **on the
@@ -241,7 +265,18 @@ list from the loader.
 
 ## Apps.csv
 
-Five columns beyond the obvious ones:
+The `Apps.csv` in this repository is a working example. Look through it before you build from it - delete the rows you do not need (the uninstall
+command of `Oracle_Database_Client`, for one, removes folders, registry keys and local groups).
+
+`DisplayName` and `Version` become the name of the package folder. Not possible in them: `\ / : * ? " < > |`, the brackets `[ ]` and
+the backtick; everything else, including `'` and `$`, is taken as text. The editor and the build apply the same rules - also to rows edited by
+hand - and a row that cannot be built is refused **before** the existing package is touched. Refused as well: a path that would become longer
+than Windows allows, an unknown `Architecture` or `MinimumOS`, and an `InstallCmd` / `UninstallCmd` with a syntax error.
+
+`InstallCmd` and `UninstallCmd` are **PowerShell code**: they are copied as they are into the install and uninstall section of
+`Invoke-AppDeployToolkit.ps1` and run as SYSTEM on the device. Take rows from others only after reading them.
+
+The other columns beyond the obvious ones:
 
 | Column | Empty means |
 | --- | --- |
@@ -250,6 +285,14 @@ Five columns beyond the obvious ones:
 | `Interactive` | silent install without ServiceUI |
 | `ArpName` | the `DisplayName` - the name under which the app appears in *Apps & features* |
 | `DetectionScript` | the detection script is generated from the template (see `ArpName`, or winget) |
+| `MsiProductCode` | no native MSI detection; if set, Intune checks product code and version itself, without a script |
+| `SingleMSI` | name, publisher and version are written into the PSADT script; `true` leaves it untouched for a zero-config MSI deployment |
+| `WinGetParams` | no additional winget arguments; quotes in the value are removed |
+
+**Version comparison** of the generated detection script: installed counts as "this version or newer". Missing digits are zero
+(`1.2` = `1.2.0.0`), a leading `v` is ignored, and versions of any length work (`2025`, `1.2.3.4.5`). Text after the digits is only looked at when the digits
+are equal and both sides have some: then the numbers in it decide (`8.00 Compilation 1 (Patch 5)` is older than `... (Patch 11)`). If an entry has exactly
+the name searched for, only that one counts; otherwise it is enough that one of the entries starting with the name is new enough.
 
 `Architecture` and `MinimumOS` go into the app's requirement rule, so an ARM64 or x86 app and an app that
 needs a newer Windows each get a rule of their own. Values must be ones

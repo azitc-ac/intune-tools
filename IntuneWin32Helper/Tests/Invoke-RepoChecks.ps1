@@ -1877,7 +1877,7 @@ foreach ($entry48 in $parsed.Values) {
         }
     }
 }
-foreach ($need48 in @(@('Build-AppPackage', 'Get-DetectionConflict'), @('Build-AppPackage', 'Copy-DetectionScript'), @('Build-AppPackage', 'Write-DetectionScript'), @('Test-AppRecord', 'Get-DetectionConflict'))) {
+foreach ($need48 in @(@('Get-AppRecordProblem', 'Get-DetectionConflict'), @('Build-AppPackage', 'Get-AppRecordProblem'), @('Build-AppPackage', 'Copy-DetectionScript'), @('Build-AppPackage', 'Write-DetectionScript'), @('Test-AppRecord', 'Get-AppRecordProblem'))) {
     $fn48 = $null
     foreach ($entry48 in $parsed.Values) {
         if (-not (& $notTests48 $entry48)) { continue }
@@ -1889,7 +1889,8 @@ foreach ($need48 in @(@('Build-AppPackage', 'Get-DetectionConflict'), @('Build-A
         Add-Failure "DetectionScriptOnePath" ("{0} ruft {1} nicht auf" -f $need48[0], $need48[1])
     }
 }
-# Der Bau muss den Widerspruch auch ABLEHNEN, nicht nur abfragen: ein if auf das Ergebnis von Get-DetectionConflict mit throw.
+# Der Bau muss den Widerspruch auch ABLEHNEN, nicht nur abfragen: ein if auf das Ergebnis von
+# Get-AppRecordProblem (Feldregeln samt Get-DetectionConflict) mit throw. Verhalten: Tests/Test-ScriptGeneration.ps1.
 $build48 = $null
 foreach ($entry48 in $parsed.Values) {
     if (-not (& $notTests48 $entry48)) { continue }
@@ -1898,9 +1899,9 @@ foreach ($entry48 in $parsed.Values) {
 }
 if ($build48) {
     $rejects48 = @($build48.FindAll({ param($n) $n -is [System.Management.Automation.Language.IfStatementAst] }, $true) | Where-Object {
-        $_.Clauses[0].Item1.Extent.Text -match 'DetectionConflict' -and
+        $_.Clauses[0].Item1.Extent.Text -match '^\$problem$' -and
         $_.Clauses[0].Item2.FindAll({ param($t) $t -is [System.Management.Automation.Language.ThrowStatementAst] }, $true).Count -gt 0 })
-    if (-not $rejects48.Count) { Add-Failure "DetectionScriptOnePath" "Build-AppPackage lehnt DetectionScript + MsiProductCode nicht ab (kein if auf Get-DetectionConflict mit throw) - deploy.ps1 liesse still den ProductCode gewinnen" }
+    if (-not $rejects48.Count) { Add-Failure "DetectionScriptOnePath" "Build-AppPackage lehnt DetectionScript + MsiProductCode nicht ab (kein if auf Get-AppRecordProblem mit throw) - deploy.ps1 liesse still den ProductCode gewinnen" }
 }
 $fingerprintFn48 = $null
 foreach ($entry48 in $parsed.Values) {

@@ -69,6 +69,8 @@ function Test-TenantConfiguration {
     $appId = [guid]::Empty
     if (-not [guid]::TryParse([string]$Tenant.appid, [ref]$appId)) { $problems += 'appid is not a GUID' }
     if ([string]::IsNullOrWhiteSpace([string]$Tenant.clientSecret)) { $problems += 'clientSecret is empty' }
+    $placeholder = Get-TenantPlaceholder -Tenant $Tenant
+    if ($placeholder) { $problems += "still the sample value: $placeholder" }
     if ($problems.Count -gt 0) {
         & $add 'Entry' 'FAIL' (($problems -join '; ') + ' - fix it under Settings (gear icon), tab Tenants')
         & $stop 'Sign-in'

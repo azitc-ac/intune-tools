@@ -160,6 +160,35 @@ function Get-IntuneAppDefinitionFingerprint {
     return ''
 }
 
+function ConvertTo-PsDqLiteral {
+    <#
+        Text als INHALT eines doppelt angefuehrten PowerShell-Strings ("..."). Maskiert ` (Backtick), $ (sonst wuerde $(...) im
+        fertigen deploy.ps1 / detection.ps1 ausgefuehrt, als Admin bzw. SYSTEM) und alle Zeichen, die PowerShell als doppeltes
+        Anfuehrungszeichen liest: " sowie die typografischen U+201C, U+201D, U+201E. Der Apostroph ist im doppelt angefuehrten
+        String harmlos und bleibt.
+    #>
+    param([AllowNull()][AllowEmptyString()][string]$Text)
+    if ($null -eq $Text) { return '' }
+    $t = $Text.Replace('`', '``').Replace('$', '`$')
+    foreach ($q in '"', [string][char]0x201C, [string][char]0x201D, [string][char]0x201E) { $t = $t.Replace($q, '`' + $q) }
+    $t
+}
+
+function Expand-TemplateText {
+    <#
+        Setzt die #TOKEN#-Platzhalter einer Vorlage in EINEM Durchgang ein (ein Wert, der selbst wie ein Token aussieht, wird nicht
+        nochmal ersetzt) und maskiert jeden Wert fuer den doppelt angefuehrten String, in dem die Vorlage ihn verwendet.
+        Frueher: -replace mit dem Rohwert, dort war "$" ein Ersetzungszeichen und ein Name wie O'Brien oder $(...) zerstoerte
+        bzw. veraenderte das erzeugte Skript.
+    #>
+    param([Parameter(Mandatory = $true)][AllowEmptyString()][string[]]$Lines, [Parameter(Mandatory = $true)][hashtable]$Values)
+    $evaluator = [System.Text.RegularExpressions.MatchEvaluator]{
+        param($m)
+        if ($Values.ContainsKey($m.Value)) { ConvertTo-PsDqLiteral -Text ([string]$Values[$m.Value]) } else { $m.Value }
+    }
+    foreach ($line in $Lines) { [regex]::Replace($line, '#[A-Z]+#', $evaluator) }
+}
+
 function Get-ArpSearchName {
     <#
         Der Name, unter dem die App in der Programmliste (Uninstall-Schluessel)
@@ -203,13 +232,13 @@ function Write-DetectionScript {
     if ($AppVersion -eq 'LatestAvailable') {
         if ([string]::IsNullOrWhiteSpace($ProgramId)) { throw "Write-DetectionScript: WinGet app '$AppName' without ProgramID" }
         $template = Get-Content -LiteralPath (Join-Path $RootDir 'Templates\detection_template-WinGetApp.ps1')
-        $template -replace "WINGETPROGRAMID", $ProgramId | Out-File $target -Encoding utf8 -Force
+        $template.Replace('WINGETPROGRAMID', (ConvertTo-PsDqLiteral -Text $ProgramId)) | Out-File $target -Encoding utf8 -Force
     }
     else {
         $template = Get-Content -LiteralPath (Join-Path $RootDir 'Templates\detection_template.ps1')
-        $template -replace "#DN#", $AppName -replace "#VER#", $AppVersion `
-            -replace "#ARPNAME#", (Get-ArpSearchName -DisplayName $AppName -ArpName $ArpName) |
-            Out-File $target -Encoding utf8 -Force
+        Expand-TemplateText -Lines $template -Values @{
+            '#DN#' = $AppName; '#VER#' = $AppVersion; '#ARPNAME#' = (Get-ArpSearchName -DisplayName $AppName -ArpName $ArpName)
+        } | Out-File $target -Encoding utf8 -Force
     }
 }
 
@@ -360,15 +389,12 @@ function Write-DeployScript {
     }
 
     $template = Get-Content -LiteralPath $templatePath
-    $template -replace "#ROOT#", $RootDir -replace "#DN#", $AppName -replace "#PN#", $AppName `
-        -replace "#PUB#", $Publisher -replace "#DM#", "DetectionScript" -replace "#VER#", $AppVersion `
-        -replace "#DESC#", $Description -replace "#TOOLVER#", $ToolVersion `
-        -replace "#ARCH#", $Architecture -replace "#MINOS#", $MinimumOS `
-        -replace "#MSIPRODUCTCODE#", $MsiProductCode `
-        -replace "#INTERACTIVE#", (ConvertTo-InteractiveFlag -Value $Interactive) `
-        -replace "#TPLFP#", (Get-TemplateFingerprint -RootDir $RootDir) `
-        -replace "#DEFFP#", $DefinitionFingerprint |
-        Out-File (Join-Path $AppFolder "deploy.ps1") -Encoding utf8 -Force
+    Expand-TemplateText -Lines $template -Values @{
+        '#ROOT#' = $RootDir; '#DN#' = $AppName; '#PN#' = $AppName; '#PUB#' = $Publisher; '#DM#' = 'DetectionScript'
+        '#VER#' = $AppVersion; '#DESC#' = $Description; '#TOOLVER#' = $ToolVersion; '#ARCH#' = $Architecture; '#MINOS#' = $MinimumOS
+        '#MSIPRODUCTCODE#' = $MsiProductCode; '#INTERACTIVE#' = (ConvertTo-InteractiveFlag -Value $Interactive)
+        '#TPLFP#' = (Get-TemplateFingerprint -RootDir $RootDir); '#DEFFP#' = $DefinitionFingerprint
+    } | Out-File (Join-Path $AppFolder "deploy.ps1") -Encoding utf8 -Force
 }
 
 # ============================================================================

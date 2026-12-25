@@ -874,7 +874,20 @@ function Invoke-GraphDirect {
     # Windows PowerShell 5.1 on an older .NET may not offer TLS 1.2 by default
     [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.ServicePointManager]::SecurityProtocol -bor [System.Net.SecurityProtocolType]::Tls12
     $ProgressPreference = 'SilentlyContinue'   # the progress bar of Windows PowerShell 5.1 slows every call down a lot
-    $resp = Invoke-WebRequest @p
+    # Invoke-MgGraphRequest retries throttled calls itself, this route has to do it. 429 = not executed, any method may be
+    # sent again; after 502/503/504 only a GET.
+    for ($attempt = 1; ; $attempt++) {
+        try { $resp = Invoke-WebRequest @p; break }
+        catch {
+            $failed = $null
+            if ($_.Exception.PSObject.Properties['Response']) { $failed = $_.Exception.Response }
+            $status = if ($failed) { [int]$failed.StatusCode } else { 0 }
+            if ($attempt -ge 3 -or -not ($status -eq 429 -or ($Method -eq 'GET' -and $status -in 502, 503, 504))) { throw }
+            $wait = 2 * $attempt
+            try { $after = [string]$failed.Headers['Retry-After']; if ($after -match '^\d{1,6}$') { $wait = [Math]::Min(30, [int]$after) } } catch { }
+            & $script:Sleep $wait
+        }
+    }
     # decode as UTF-8 from the raw bytes (group names with umlauts), whatever charset the response announces
     $text = ''
     if ($resp.RawContentStream) { $text = [System.Text.Encoding]::UTF8.GetString($resp.RawContentStream.ToArray()) }
@@ -928,11 +941,11 @@ function Search-Groups {
     if ($Term -and $Term -ne '*') {
         $q   = [System.Uri]::EscapeDataString("`"displayName:$Term`"")
         $uri = "https://graph.microsoft.com/v1.0/groups?`$search=$q&`$select=$sel&`$top=200"
-        $resp = Invoke-GaaGraph -Method GET -Uri $uri -Headers @{ ConsistencyLevel = 'eventual' } -ErrorAction Stop
+        $found = Invoke-GraphPaged -Uri $uri -Headers @{ ConsistencyLevel = 'eventual' }
     } else {
-        $resp = Invoke-GaaGraph -Method GET -Uri "https://graph.microsoft.com/v1.0/groups?`$select=$sel&`$top=200" -ErrorAction Stop
+        $found = Invoke-GraphPaged -Uri "https://graph.microsoft.com/v1.0/groups?`$select=$sel&`$top=999"
     }
-    return @(@($resp.value) | Where-Object { $_ } | Sort-Object { $_.displayName })
+    return @($found | Where-Object { $_ } | Sort-Object { $_.displayName })
 }
 
 function Read-Assignments {

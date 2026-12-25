@@ -178,6 +178,13 @@ function Show-WinGetSearchDialog {
     return [pscustomobject]@{ Name = $selected.Name; Id = $selected.Id; Version = $selected.Version; Publisher = $publisher }
 }
 
+function Get-DisplayableProperties {
+    <# Die Spalten eines Auswahldialogs: alle Eigenschaften ausser Geheimnissen (der Tenant-Eintrag traegt clientSecret). #>
+    param($Item)
+    if (-not $Item) { return @() }
+    @($Item.PSObject.Properties.Name | Where-Object { $_ -notmatch 'secret|password' })
+}
+
 function Open-SelectDialog {
     param (
         $data,
@@ -213,7 +220,7 @@ function Open-SelectDialog {
 
     # Spalten manuell erzeugen
     $firstItem = $data | Select-Object -First 1
-    foreach ($property in $firstItem.PSObject.Properties.Name) {
+    foreach ($property in (Get-DisplayableProperties -Item $firstItem)) {
         $column = New-Object Windows.Controls.DataGridTextColumn
         $column.Header = $property
         $column.Binding = New-Object Windows.Data.Binding($property)

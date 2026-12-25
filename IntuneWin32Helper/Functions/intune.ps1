@@ -32,7 +32,7 @@ function Read-TenantWin32Apps {
         while ($uri) {
             $pages++
             if ($pages -gt 100) { throw 'the app list has more than 100 pages - stopped' }
-            $response = Invoke-RestMethod -Method Get -Uri $uri -Headers $header -ErrorAction Stop
+            $response = Invoke-ToolGraphRequest -Uri $uri -Headers $header
             $apps += @(@($response.value) | Where-Object { $_.'@odata.type' -in $win32Types })
             $uri = [string]$response.'@odata.nextLink'
         }
@@ -68,7 +68,7 @@ function Set-TenantAppRequirement {
     }
     $json = $body | ConvertTo-Json -Depth 6
     $uri = 'https://graph.microsoft.com/beta/deviceAppManagement/mobileApps/{0}' -f $Id
-    $null = Invoke-RestMethod -Method Patch -Uri $uri -Headers $header -Body ([System.Text.Encoding]::UTF8.GetBytes($json)) -ContentType 'application/json; charset=utf-8' -ErrorAction Stop
+    $null = Invoke-ToolGraphRequest -Method Patch -Uri $uri -Headers $header -Body ([System.Text.Encoding]::UTF8.GetBytes($json))
 }
 
 function Connect-InventoryTenant {

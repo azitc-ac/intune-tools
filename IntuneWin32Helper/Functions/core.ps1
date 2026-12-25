@@ -181,10 +181,81 @@ function Start-ToolTranscript {
 # Eine Fehlermeldung mit der Stelle, von der sie kommt. "Cannot validate argument" sagt nicht, welcher der vielen
 # Aufrufe eines Laufs sie ausgeloest hat; Datei und Zeile stehen im ErrorRecord und kosten nichts.
 # Fehler aus dem Intune-Modul bleiben sonst anonym.
+function Get-HttpErrorInfo {
+    <#
+        Was ein HTTP-Fehler ueber die Ausnahme hinaus sagt: Status, Graph-Fehlercode und -Text, request-id, Retry-After (Sekunden).
+        $null, wenn der Fehler keine Antwort traegt. Windows PowerShell 5.1 zeigt sonst nur "(403) Unzulaessig".
+    #>
+    param([Parameter(Mandatory = $true)]$ErrorRecord)
+
+    $property = $ErrorRecord.Exception.PSObject.Properties['Response']
+    if (-not $property -or -not $property.Value) { return $null }
+    $response = $property.Value
+
+    $body = ''
+    if ($ErrorRecord.ErrorDetails) { $body = [string]$ErrorRecord.ErrorDetails.Message }
+    if (-not $body) {
+        try {
+            $stream = $response.GetResponseStream()
+            if ($stream.CanSeek) { $stream.Position = 0 }
+            $body = (New-Object System.IO.StreamReader($stream, [System.Text.Encoding]::UTF8)).ReadToEnd()
+        }
+        catch { $body = '' }
+    }
+    $code = ''; $text = ''
+    try {
+        $graphError = ($body | ConvertFrom-Json).error
+        if ($graphError -is [string]) { $code = $graphError }
+        elseif ($graphError) { $code = [string]$graphError.code; $text = [string]$graphError.message }
+        # Intune verpackt den eigentlichen Text oft noch einmal als JSON
+        if ($text.TrimStart().StartsWith('{')) { $inner = $text | ConvertFrom-Json; if ($inner.Message) { $text = [string]$inner.Message } }
+    }
+    catch { }
+
+    $requestId = ''; $retryAfter = $null
+    try { $requestId = [string]$response.Headers['request-id'] } catch { }
+    try { $header = [string]$response.Headers['Retry-After']; if ($header -match '^\d{1,6}$') { $retryAfter = [int]$header } } catch { }
+
+    return [pscustomobject]@{ Status = [int]$response.StatusCode; Code = $code; Text = $text; RequestId = $requestId; RetryAfter = $retryAfter }
+}
+
+function Invoke-ToolGraphRequest {
+    <#
+        Ein direkter Graph-Aufruf des Tools (GET oder PATCH - beide duerfen wiederholt werden). Bei 429, 502, 503 und 504 bis zu
+        drei Versuche; gewartet wird, was Retry-After sagt, hoechstens 30 Sekunden (das Fenster steht so lange).
+    #>
+    param(
+        [ValidateSet('Get', 'Patch')][string]$Method = 'Get',
+        [Parameter(Mandatory = $true)][string]$Uri,
+        [Parameter(Mandatory = $true)]$Headers,
+        [byte[]]$Body,
+        [int]$MaxAttempts = 3
+    )
+    $request = @{ Method = $Method; Uri = $Uri; Headers = $Headers; ErrorAction = 'Stop' }
+    if ($Body) { $request.Body = $Body; $request.ContentType = 'application/json; charset=utf-8' }
+    for ($attempt = 1; ; $attempt++) {
+        try { return Invoke-RestMethod @request }
+        catch {
+            $info = Get-HttpErrorInfo -ErrorRecord $_
+            if (-not $info -or $info.Status -notin 429, 502, 503, 504 -or $attempt -ge $MaxAttempts) { throw }
+            $wait = if ($null -ne $info.RetryAfter) { [Math]::Min(30, $info.RetryAfter) } else { 2 * $attempt }
+            Write-Host ("Graph answered {0}, attempt {1} of {2} - waiting {3} s" -f $info.Status, $attempt, $MaxAttempts, $wait) -ForegroundColor Yellow
+            Start-Sleep -Seconds $wait
+        }
+    }
+}
+
 function Format-ErrorDetail {
     param([Parameter(Mandatory = $true)]$ErrorRecord)
 
     $message = [string]$ErrorRecord.Exception.Message
+    $http = Get-HttpErrorInfo -ErrorRecord $ErrorRecord
+    if ($http) {
+        if ($http.Code -or $http.Text) { $message += ' ' + (@($http.Code, $http.Text) -ne '' -join ': ') }
+        if ($http.Status -eq 403) { $message += ' - check the permissions of the app registration ("Check tenant" lists what is missing)' }
+        if ($null -ne $http.RetryAfter) { $message += " [retry after $($http.RetryAfter) s]" }
+        if ($http.RequestId) { $message += " [request-id $($http.RequestId)]" }
+    }
     $info    = $ErrorRecord.InvocationInfo
     if ($info -and $info.ScriptName) {
         return ('{0} ({1}:{2})' -f $message, (Split-Path -Leaf $info.ScriptName), $info.ScriptLineNumber)
@@ -264,6 +335,8 @@ function Initialize-IntuneConnection {
     }
 
     if ($Force -or (-not (Test-IntuneAccessToken))) {
+        $placeholder = Get-TenantPlaceholder -Tenant $Tenant
+        if ($placeholder) { throw ("Tenant '{0}' still has the sample values ({1}) - fill it in under Settings (gear icon), tab Tenants." -f $Tenant.name, $placeholder) }
         Write-Host ("Authenticating against tenant [{0}]" -f $Tenant.name)
         $null = Invoke-IntuneModuleCall -Label 'Connect-MSIntuneGraph' -Operation {
             Connect-MSIntuneGraph -TenantID $Tenant.name -ClientId $Tenant.appid -ClientSecret $Tenant.clientSecret -Verbose
@@ -274,6 +347,16 @@ function Initialize-IntuneConnection {
     }
 
     return $Tenant
+}
+
+function Get-TenantPlaceholder {
+    <# Welche Angaben des Tenant-Eintrags noch aus config.sample.json stammen, sonst ein leerer Text. #>
+    param($Tenant)
+    $found = @()
+    if ([string]$Tenant.name -in 'xyz.onmicrosoft.com', 'other tenant 1') { $found += 'name' }
+    if ([string]$Tenant.appid -match '^(.)\1{7}-\1{4}-\1{4}-\1{4}-\1{12}$') { $found += 'appid' }
+    if ([string]$Tenant.clientSecret -eq 'some generated secret') { $found += 'clientSecret' }
+    return ($found -join ', ')
 }
 
 function Test-ModuleFolderPresent {

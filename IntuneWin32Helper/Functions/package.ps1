@@ -96,7 +96,7 @@ function Move-IntoFolder {
             if (Test-Path -LiteralPath $target) { throw "'$target' existiert schon" }
             if ($item.PSIsContainer) { [System.IO.Directory]::Move($item.FullName, $target) }
             else { [System.IO.File]::Move($item.FullName, $target) }
-            $done.Add([pscustomobject]@{ From = $item.FullName; To = $target; Dir = [bool]$item.PSIsContainer })
+            [void]$done.Add([pscustomobject]@{ From = $item.FullName; To = $target; Dir = [bool]$item.PSIsContainer })
         }
     } catch {
         $reason = $_.Exception.Message
@@ -110,6 +110,60 @@ function Move-IntoFolder {
         $state = if ($stuck) { " Nicht zurueckgelegt: $($stuck -join ', ')." } else { ' Alles liegt wieder am alten Platz.' }
         throw "Verschieben nach '$Destination' gescheitert: $reason.$state"
     }
+}
+
+function Set-PsadtAppHeader {
+    <#
+        Traegt Hersteller, Name, Version und Datum in den Kopf von Invoke-AppDeployToolkit.ps1 ein. Die Werte stehen dort in
+        einfachen Anfuehrungszeichen: EscapeSingleQuotedStringContent verdoppelt ' und die typografischen Formen, die
+        PowerShell ebenso liest ("O'Brien" ergab sonst ein Skript, das erst auf dem Client scheitert). Ersetzt wird
+        woertlich (.Replace) - bei -replace waere "$" im Wert ein Gruppenverweis.
+    #>
+    param(
+        [Parameter(Mandatory = $true)][string]$Path,
+        [AllowEmptyString()][string]$Publisher = '',
+        [Parameter(Mandatory = $true)][string]$AppName,
+        [Parameter(Mandatory = $true)][string]$AppVersion
+    )
+    $quote = { param($text) "'" + [System.Management.Automation.Language.CodeGeneration]::EscapeSingleQuotedStringContent([string]$text) + "'" }
+    $lines = foreach ($line in @(Get-Content -LiteralPath $Path)) {
+        $line.Replace("AppVendor = ''", 'AppVendor = ' + (& $quote $Publisher)).
+            Replace("AppName = ''", 'AppName = ' + (& $quote $AppName)).
+            Replace("AppVersion = ''", 'AppVersion = ' + (& $quote $AppVersion)).
+            Replace("AppScriptDate = '2000-12-31'", "AppScriptDate = '$(Get-Date -Format 'yyyy-MM-dd')'").
+            Replace("AppScriptAuthor = '<author name>'", "AppScriptAuthor = 'IntuneWin32Helper'")
+    }
+    $lines | Out-File -LiteralPath $Path -Encoding utf8 -Force
+}
+
+function Assert-ScriptParses {
+    <# Wirft, wenn ein erzeugtes Skript Syntaxfehler hat - sonst meldet der Bau Erfolg und das Paket scheitert auf dem Client. #>
+    param([Parameter(Mandatory = $true)][string]$Path)
+    $tokens = $null; $errors = $null
+    $null = [System.Management.Automation.Language.Parser]::ParseFile($Path, [ref]$tokens, [ref]$errors)
+    if (@($errors).Count -gt 0) {
+        throw ("{0} has {1} syntax error(s), first in line {2}: {3}" -f $Path, @($errors).Count, $errors[0].Extent.StartLineNumber, $errors[0].Message)
+    }
+}
+
+function Test-PackagePathLength {
+    <#
+        Grund, warum das Paket unter $PacketRoot nicht angelegt werden kann (Pfad ueber 259 Zeichen), sonst $null. Der laengste
+        Pfad entsteht beim Verschieben der PSADT-Vorlage nach in\ - gemessen am installierten Modul, das die Vorlage liefert.
+    #>
+    param([Parameter(Mandatory = $true)][string]$PackageFolder, [string]$ModuleBase = '', [int]$Limit = 259)
+    if (-not $ModuleBase) {
+        $module = Get-Module -Name PSAppDeployToolkit -ErrorAction SilentlyContinue | Select-Object -First 1
+        if (-not $module) { $module = Get-Module -ListAvailable -Name PSAppDeployToolkit -ErrorAction SilentlyContinue | Sort-Object Version -Descending | Select-Object -First 1 }
+        if (-not $module) { return $null }
+        $ModuleBase = $module.ModuleBase
+    }
+    $base = $ModuleBase.TrimEnd('\')
+    $longest = (Get-ChildItem -LiteralPath $base -Recurse -File -Force -ErrorAction SilentlyContinue |
+        ForEach-Object { $_.FullName.Length - $base.Length } | Measure-Object -Maximum).Maximum
+    $total = $PackageFolder.TrimEnd('\').Length + '\in\PSAppDeployToolkit'.Length + [int]$longest
+    if ($total -le $Limit) { return $null }
+    return ("The package path would be {0} characters long, Windows allows {1}: shorten DisplayName or Version by {2} characters, or use a shorter packetRoot (Settings)." -f $total, $Limit, ($total - $Limit))
 }
 
 function Build-AppPackage {
@@ -139,6 +193,12 @@ function Build-AppPackage {
     $InstallCmdInternal = $App.InstallCmd
     $UninstallCmdInternal = $App.UninstallCmd
     $winGetParams = $App.WinGetParams -replace "`"",""
+
+    # Vor dem Entfernen des alten Pakets: eine Definition, die nicht gebaut werden kann, soll nichts loeschen.
+    # Apps.csv wird auch von Hand bearbeitet - darum dieselben Regeln wie im Editor.
+    $problem = Get-AppRecordProblem -Record $App
+    if (-not $problem) { $problem = Test-PackagePathLength -PackageFolder $SourcePath }
+    if ($problem) { throw $problem }
 
     Write-Host "Creating PSADT application: $AppNameCombined" -ForegroundColor Cyan
     if($RemoveExisting -eq $true){
@@ -171,8 +231,6 @@ function Build-AppPackage {
     # kopieren von detect.ps1 und anpassen
     # Einzige Aufrufer von Write-DetectionScript (Vorlage) und Copy-DetectionScript (fertiges Skript aus Apps.csv).
     $arpSearchName = Get-ArpSearchName -DisplayName $AppName -ArpName ([string]$App.ArpName)
-    $detectionConflict = Get-DetectionConflict -Record $App
-    if ($detectionConflict) { throw $detectionConflict }
     if (-not [string]::IsNullOrWhiteSpace([string]$App.DetectionScript)) {
         Write-Host ("Copying detection.ps1 from DetectionScript: {0}" -f $App.DetectionScript)
         $null = Copy-DetectionScript -AppFolder $SourcePath -ScriptPath ([string]$App.DetectionScript) -RootDir $RootDir
@@ -193,11 +251,7 @@ function Build-AppPackage {
     # Update der Invoke-AppDeployToolkit.ps1, außer im Fall des Zero-Config Deployment mit 1 single MSI, dann darf hier nichts angepasst werden
     if(-not $App.SingleMSI){
         Write-Host "Copying and customizing: Invoke-AppDeployToolkit.ps1"
-        $creationdate = Get-Date -Format "yyyy-MM-dd"
-        $psadtscript = Get-Content "$SourcePath\in\Invoke-AppDeployToolkit.ps1"
-        $psadtscript -replace "AppVendor = ''","AppVendor = '$AppPublisher'" -replace "AppName = ''", "AppName = '$AppName'" -replace "AppVersion = ''", "AppVersion = '$AppVersion'" `
-            -replace "AppScriptDate = '2000-12-31'", "AppScriptDate = '$creationdate'" -replace "AppScriptAuthor = '<author name>'", "AppScriptAuthor = 'IntuneWin32Helper'" `
-            | Out-File "$SourcePath\in\Invoke-AppDeployToolkit.ps1" -Encoding utf8 -Force
+        $null = Set-PsadtAppHeader -Path "$SourcePath\in\Invoke-AppDeployToolkit.ps1" -Publisher ([string]$AppPublisher) -AppName $AppName -AppVersion $AppVersion
     }
     if($InstallCmdInternal){
         $null = Insert-Commands -Install $InstallCmdInternal -FilePath "$SourcePath\in\Invoke-AppDeployToolkit.ps1"
@@ -230,6 +284,10 @@ function Build-AppPackage {
         -Architecture ([string]$App.Architecture) -MinimumOS ([string]$App.MinimumOS) `
         -MsiProductCode ([string]$App.MsiProductCode) -Interactive ([string]$App.Interactive) `
         -DefinitionFingerprint (Get-DefinitionFingerprint -Record $App -RootDir $RootDir)
+
+    foreach ($script in "$SourcePath\in\Invoke-AppDeployToolkit.ps1", "$SourcePath\detection.ps1", "$SourcePath\deploy.ps1") {
+        $null = Assert-ScriptParses -Path $script
+    }
 
     # Dateien muss weiterhin ein Mensch bereitstellen - fuer eine
     # Nicht-WinGet-App gibt es keine Quelle, aus der das Tool sie holen
@@ -266,6 +324,8 @@ function Build-AppPackage {
             Open-ScriptForEditing -Path "$SourcePath\in\Invoke-AppDeployToolkit.ps1"
             pause
         }
+        # Abgeleitete oder von Hand ergaenzte Befehle
+        $null = Assert-ScriptParses -Path "$SourcePath\in\Invoke-AppDeployToolkit.ps1"
     }
 
     return $SourcePath

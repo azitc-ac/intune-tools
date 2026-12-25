@@ -19,31 +19,31 @@
 "Microsoft.VisualStudioCode";"Microsoft Corporation";"Microsoft Visual Studio Code";"LatestAvailable";"""--scope=machine""";"";"";"";"https://th.bing.com/th?id=OSK.5f25043ca841aa65a571a3ddfd2b24a5&w=46&h=46&c=11&rs=1&qlt=80&o=6&dpr=2&pid=SANGAM";"";"";"";"";"";""
 "HenriWahl.Nagstamon";"Henri Wahl";"Nagstamon";"LatestAvailable";"";"";"";"";"";"";"";"";"";"";""
 "Notepad++.Notepad++";"Notepad++ Team";"Notepad++";"LatestAvailable";"""--scope=machine""";"";"";"";"https://i.pinimg.com/736x/f9/af/0f/f9af0f3a1e27c6c401747568827f5dfd.jpg";"";"";"";"";"";""
-"";"Oracle Inc.";"Oracle_Database_Client";"19c x64";"";"";"Start-ADTProcess -FilePath ""setup.exe"" -ArgumentList ""-silent -waitforcompletion -responsefile $($adtSession.DirFiles)\client.rsp -nowait"" -WindowStyle 'Hidden'";"Remove-ADTFolder -Path ""C:\apps\client"";""
-Remove-ADTFolder -Path ""C:\Program Files (x86)\Oracle"";""
-Remove-ADTFolder -Path ""$envCommonStartMenuPrograms\Oracle - OraClient19Home1_32bit"";""
-# Registry aufr?umen;""
-Remove-ADTRegistryKey -Key ""HKEY_LOCAL_MACHINE\SOFTWARE\Oracle"" -Recurse;""
-Remove-ADTRegistryKey -Key ""HKEY_LOCAL_MACHINE\SOFTWARE\Wow6432Node\ORACLE"" -Recurse;""
-Remove-ADTRegistryKey -Key ""HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\OracleRemExecServiceV2"" -Recurse;""
-# Gruppen entfernen;""
+"";"Oracle Inc.";"Oracle_Database_Client";"19c x64";"";"";"Start-ADTProcess -FilePath ""setup.exe"" -ArgumentList ""-silent -waitforcompletion -responsefile $($adtSession.DirFiles)\client.rsp -nowait"" -WindowStyle 'Hidden'";"Remove-ADTFolder -Path ""C:\apps\client""
+Remove-ADTFolder -Path ""C:\Program Files (x86)\Oracle""
+Remove-ADTFolder -Path ""$envCommonStartMenuPrograms\Oracle - OraClient19Home1_32bit""
+# Registry aufräumen
+Remove-ADTRegistryKey -Key ""HKEY_LOCAL_MACHINE\SOFTWARE\Oracle"" -Recurse
+Remove-ADTRegistryKey -Key ""HKEY_LOCAL_MACHINE\SOFTWARE\Wow6432Node\ORACLE"" -Recurse
+Remove-ADTRegistryKey -Key ""HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\OracleRemExecServiceV2"" -Recurse
+# Gruppen entfernen
 Get-LocalGroup ora* | Remove-LocalGroup";"https://5.imimg.com/data5/SELLER/Default/2022/7/FT/WW/IM/7756102/oracle-database-enterprise-edition-license-1-processor.png";"";"";"";"";"";""
 "geeksoftwareGmbH.PDF24Creator";"geek software GmbH";"PDF24 Creator";"LatestAvailable";"""--scope=machine""";"";"";"";"https://tools.pdf24.org/static/img/pageIcons/svg/default.svg?v=5cae54fd";"";"";"";"";"";""
 "geeksoftwareGmbH.PDF24Creator";"geek software GmbH";"PDF24 Creator (ARM64)";"LatestAvailable";"""--scope=machine""";"";"";"";"https://tools.pdf24.org/static/img/pageIcons/svg/default.svg?v=5cae54fd";"arm64";"";"";"";"";""
 "TrackerSoftware.PDF-XChangeEditor";"Tracker Software Products (Canada) Ltd.";"PDF-XChange Editor";"LatestAvailable";"""--scope=machine""";"";"";"";"https://pdf-xchange.de/wp-content/uploads/2025/05/cropped-box-version-6-klein.png";"";"";"";"";"";""
 "NGWIN.PicPick";"NGWIN";"PicPick";"LatestAvailable";"""--scope=machine""";"";"";"";"https://picpick.app/static/logo-74929f92cead79160a18846cfc0e703b.png";"";"";"";"";"";""
 "Microsoft.PowerShell";"Microsoft Corporation";"PowerShell";"LatestAvailable";"""--scope=machine""";"";"";"";"https://store-images.s-microsoft.com/image/apps.2475.13883721464006213.e7408f78-281f-4d17-9448-de93c5af760c.117a2901-b635-43e2-9ff1-38cbb11784ca?h=210";"";"";"";"";"";""
-"Microsoft.Sysinternals.ProcessExplorer";"Microsoft Corporation";"ProcessExplorer";"LatestAvailable";"""--scope=machine""";"";"# Add Read permission for Users;""
-$appname = $adtSession.AppName;""
-$appfolder = ""C:\Program Files\WinGet\Packages\Microsoft.Sysinternals.ProcessExplorer_Microsoft.Winget.Source_8wekyb3d8bbwe"";""
-Start-ADTProcess -FilePath ""icacls.exe"" -ArgumentList ""`""$appfolder`"" /grant *S-1-5-32-545:(OI)(CI)R /T /C""  -WindowStyle 'Hidden';""
-New-ADTShortcut -Path ""$envCommonStartMenuPrograms\$appname.lnk"" -TargetPath ""$appfolder"" -IconLocation ""$appfolder\procexp.exe"" -Description $appname -WorkingDirectory $appfolder";"$appname = $adtSession.AppName;""
+"Microsoft.Sysinternals.ProcessExplorer";"Microsoft Corporation";"ProcessExplorer";"LatestAvailable";"""--scope=machine""";"";"# Add Read permission for Users
+$appname = $adtSession.AppName
+$appfolder = ""C:\Program Files\WinGet\Packages\Microsoft.Sysinternals.ProcessExplorer_Microsoft.Winget.Source_8wekyb3d8bbwe""
+Start-ADTProcess -FilePath ""icacls.exe"" -ArgumentList ""`""$appfolder`"" /grant *S-1-5-32-545:(OI)(CI)R /T /C""  -WindowStyle 'Hidden'
+New-ADTShortcut -Path ""$envCommonStartMenuPrograms\$appname.lnk"" -TargetPath ""$appfolder"" -IconLocation ""$appfolder\procexp.exe"" -Description $appname -WorkingDirectory $appfolder";"$appname = $adtSession.AppName
 if((test-path ""$envCommonStartMenuPrograms\$appname.lnk"") -eq $true){Remove-ADTShortcut -Path ""$envCommonStartMenuPrograms\$appname.lnk""}";"https://pics.computerbase.de/1/9/6/6/0/logo-256.png";"";"";"";"";"";""
-"Microsoft.Sysinternals.RDCMan";"Microsoft Corporation";"Remote Desktop Connection Manager";"LatestAvailable";"""--scope=machine""";"";"# Add Read permission for Users;""
-$appname = $adtSession.AppName;""
-$appfolder = ""C:\Program Files\WinGet\Packages\Microsoft.Sysinternals.RDCMan_Microsoft.Winget.Source_8wekyb3d8bbwe"";""
-Start-ADTProcess -FilePath ""icacls.exe"" -ArgumentList ""`""$appfolder`"" /grant *S-1-5-32-545:(OI)(CI)R /T /C""  -WindowStyle 'Hidden';""
-New-ADTShortcut -Path ""$envCommonStartMenuPrograms\$appname.lnk"" -TargetPath ""$appfolder"" -IconLocation ""$appfolder\rdcman.exe"" -Description $appname -WorkingDirectory $appfolder";"$appname = $adtSession.AppName;""
+"Microsoft.Sysinternals.RDCMan";"Microsoft Corporation";"Remote Desktop Connection Manager";"LatestAvailable";"""--scope=machine""";"";"# Add Read permission for Users
+$appname = $adtSession.AppName
+$appfolder = ""C:\Program Files\WinGet\Packages\Microsoft.Sysinternals.RDCMan_Microsoft.Winget.Source_8wekyb3d8bbwe""
+Start-ADTProcess -FilePath ""icacls.exe"" -ArgumentList ""`""$appfolder`"" /grant *S-1-5-32-545:(OI)(CI)R /T /C""  -WindowStyle 'Hidden'
+New-ADTShortcut -Path ""$envCommonStartMenuPrograms\$appname.lnk"" -TargetPath ""$appfolder"" -IconLocation ""$appfolder\rdcman.exe"" -Description $appname -WorkingDirectory $appfolder";"$appname = $adtSession.AppName
 if((test-path ""$envCommonStartMenuPrograms\$appname.lnk"") -eq $true){Remove-ADTShortcut -Path ""$envCommonStartMenuPrograms\$appname.lnk""}";"https://www.anyviewer.com/screenshot/others/illustration/remote-desktop-connection-manager.png";"";"";"";"";"";""
 "";"SAP SE";"SAP GUI for Windows 8.00 Patch 11";"8.00 Compilation 1 (Patch 11)";"";"";"";"";"";"";"";"";"";"";""
 "TeamViewer.TeamViewer";"TeamViewer";"TeamViewer";"LatestAvailable";"""--scope=machine""";"";"";"";"https://play-lh.googleusercontent.com/kiuamHjSKvVwS2fZ9c3dgPBPLDNQhExfw_8_vWhTdFMIQp1Lnf5gl5ZPbO2R55BzBk4=w240-h480-rw";"";"";"";"";"";""

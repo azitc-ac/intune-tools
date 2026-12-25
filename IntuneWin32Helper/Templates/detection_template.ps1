@@ -6,8 +6,8 @@
 	This script detects if an app is installed.
 					 
 .NOTES
-	Version:        3.1
-	LastMod Date:   2025-07-08
+	Version:        3.2
+	LastMod Date:   2026-12-25
 	Purpose/Change: Initial version for detection of specific app versions
     by AZ - https://blog.zarenko.net based on a script by thomas.froitzheim@iteracon.de
 #>
@@ -36,6 +36,45 @@ function Write-Log {
     Write-Output $message
 }
 
+function Get-VersionParts {
+    # Zerlegt eine Version in Zahlen und Rest. [System.Version] kennt nur 2 bis 4 Zahlen ohne Zusatz: "2025", "v1.0",
+    # "1.2.3-beta" oder "19c x64" loesten dort eine Ausnahme aus, und die App galt nie als installiert.
+    param([string]$Text)
+    $m = [regex]::Match($Text.Trim(), '^[vV]?(\d+(?:[.\-_]\d+)*)(.*)$')
+    if (-not $m.Success) { return $null }
+    return @{
+        Numbers = @([regex]::Matches($m.Groups[1].Value, '\d+') | ForEach-Object { [decimal]$_.Value })
+        Rest    = $m.Groups[2].Value.Trim()
+    }
+}
+
+function Compare-NumberList {
+    # -1, 0, 1. Fehlende Stellen zaehlen als 0: 1.2 = 1.2.0.0
+    param($Left, $Right)
+    for ($i = 0; $i -lt [Math]::Max(@($Left).Count, @($Right).Count); $i++) {
+        $l = if ($i -lt @($Left).Count)  { @($Left)[$i] }  else { 0 }
+        $r = if ($i -lt @($Right).Count) { @($Right)[$i] } else { 0 }
+        if ($l -lt $r) { return -1 }
+        if ($l -gt $r) { return 1 }
+    }
+    return 0
+}
+
+function Test-VersionReached {
+    # Ob die installierte Version mindestens die geforderte ist. Sind die Zahlen gleich und haben BEIDE einen Zusatz, entscheiden
+    # die Zahlen darin ("8.00 Compilation 1 (Patch 11)" gegen "... (Patch 5)"). Ohne Zahl am Anfang zaehlt nur derselbe Text.
+    param([string]$Installed, [string]$Target)
+    if ($Installed.Trim() -eq $Target.Trim()) { return $true }
+    $have = Get-VersionParts -Text $Installed
+    $want = Get-VersionParts -Text $Target
+    if (-not $have -or -not $want) { return $false }
+    $order = Compare-NumberList -Left $have.Numbers -Right $want.Numbers
+    if ($order -ne 0 -or -not $have.Rest -or -not $want.Rest) { return ($order -ge 0) }
+    $haveRest = @([regex]::Matches($have.Rest, '\d+') | ForEach-Object { [decimal]$_.Value })
+    $wantRest = @([regex]::Matches($want.Rest, '\d+') | ForEach-Object { [decimal]$_.Value })
+    return ((Compare-NumberList -Left $haveRest -Right $wantRest) -ge 0)
+}
+
 Function Test-AppInstallation {
     param (
         [string]$AppName,
@@ -43,7 +82,6 @@ Function Test-AppInstallation {
     )
 
     $searchPattern = $AppName + "*"
-    $targetVersion = [System.Version]::Parse($TargetVersion)
     # Kein HKCU: das Tool installiert immer als SYSTEM (-InstallExperience
     # "system"), die Erkennung laeuft ebenso. HKCU ist dann die Registry von
     # SYSTEM - eine App, die versehentlich ins SYSTEM-Profil installiert wurde,
@@ -73,8 +111,17 @@ Function Test-AppInstallation {
             exit 1
         }
 
-        $installedVersion = [System.Version]::Parse($applicationData[0].DisplayVersion)
-        if ($installedVersion -ge $targetVersion) {
+        # Ein Eintrag, der genau so heisst, geht vor: "Git" soll nicht an der Version von "GitHub Desktop" gemessen werden.
+        # Sonst zaehlt jeder Treffer des Praefixes, nicht nur der erste (die Reihenfolge der Registry ist Zufall).
+        $exact = @($applicationData | Where-Object { $_.DisplayName -eq $AppName })
+        if ($exact.Count -gt 0) { $applicationData = $exact }
+        $reached = $false
+        foreach ($entry in $applicationData) {
+            $ok = Test-VersionReached -Installed ([string]$entry.DisplayVersion) -Target $TargetVersion
+            Write-Log "Entry: $($entry.DisplayName) - $($entry.DisplayVersion) - $(if ($ok) { 'sufficient' } else { 'older or not comparable' })"
+            if ($ok) { $reached = $true }
+        }
+        if ($reached) {
             Write-Log "App $PackageID found! (Exact or newer version found.)"
             Write-Log "$Action finished."
             exit 0
@@ -84,7 +131,7 @@ Function Test-AppInstallation {
             exit 1
         }
     } catch {
-            Write-Log "App $PackageID NOT found! (Error during detection.)"
+            Write-Log "App $PackageID NOT found! (Error during detection: $($_.Exception.Message))"
             Write-Log "$Action finished."            
         exit 2
     }
