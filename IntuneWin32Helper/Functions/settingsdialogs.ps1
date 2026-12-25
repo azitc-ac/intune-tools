@@ -50,7 +50,7 @@ function Edit-SettingsDialog {
         $obj = $null
         if ($Path -and (Test-Path -LiteralPath $Path)) {
             try {
-                $raw = Get-Content -LiteralPath $Path -Raw -ErrorAction Stop
+                $raw = Get-Content -LiteralPath $Path -Raw -Encoding UTF8 -ErrorAction Stop
                 $obj = $raw | ConvertFrom-Json -ErrorAction Stop
             } catch {
                 $null = Show-ConfirmDialog -Text ("JSON could not be loaded: {0}" -f $_.Exception.Message) -Title "Error" -Buttons OK -Icon Error -Default OK
@@ -393,6 +393,10 @@ function Edit-SettingsDialog {
                 $tenantArray += @{ name = $n; appid = $a; clientSecret = $s }
             }
 
+            if ([string]::IsNullOrWhiteSpace($tbPacketRoot.Text)) {
+                $null = Show-ConfirmDialog -Text 'packetRoot is empty - enter the folder for the packages.' -Title "Save" -Buttons OK -Icon Warning -Default OK -Owner $dlg
+                return
+            }
             # Allgemein sammeln
             $removeBool = $false
             if ($cbRemove.IsChecked -eq $true) { $removeBool = $true }

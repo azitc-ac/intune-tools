@@ -121,8 +121,8 @@ function Get-AppInventory {
                 # IntuneOther = andere Version. Daraus entscheidet Get-DeployPlan.
                 IntuneSame       = @()
                 IntuneOther      = @()
-                # Eine App, die nur in Intune liegt (keine Definition, kein Paket hier). Origin sagt dann,
-                # ob dieses Werkzeug sie angelegt hat ('tool') oder nicht ('foreign'); sonst leer.
+                # IntuneOnly: eine App, die nur in Intune liegt (keine Definition, kein Paket hier). Origin sagt fuer jede
+                # Zeile mit einer App in Intune, ob dieses Werkzeug sie angelegt hat ('tool') oder nicht ('foreign'); sonst leer.
                 IntuneOnly       = $false
                 Origin           = ''
             }
@@ -189,6 +189,8 @@ function Get-AppInventory {
             $same   = @($byName | Where-Object { ([string]$_.displayVersion) -eq $row.AppVersion })
             $other  = @($byName | Where-Object { ([string]$_.displayVersion) -ne $row.AppVersion })
             $row.IntuneSame  = $same
+            # Herkunft auch bei einer Zeile mit Definition: gleicher Name und gleiche Version heisst nicht, dass die App von hier ist.
+            if ($same.Count -gt 0 -and -not $row.IntuneOnly) { $row.Origin = $(if (@($same | Where-Object { Test-IntuneAppCreatedByTool -App $_ }).Count -gt 0) { 'tool' } else { 'foreign' }) }
             $row.IntuneOther = $other
             $count      = $same.Count
             $emptyCount = @($same | Where-Object { -not (Test-IntuneAppHasContent -App $_) }).Count
@@ -209,6 +211,14 @@ function Get-AppInventory {
                 if (-not $appStamp)                                                            { $row.IntuneDefinition = 'unknown' }
                 elseif ($appStamp -eq (Get-DefinitionFingerprint -Record $row.DefinitionRecord -RootDir $RootDir)) { $row.IntuneDefinition = 'current' }
                 else                                                                           { $row.IntuneDefinition = 'changed' }
+                # Gleiche Definition, aber das Paket wurde seit dem Veroeffentlichen von Hand geaendert (Skript, Files\)
+                if ($row.IntuneDefinition -eq 'current' -and $row.HasPackage) {
+                    $contentStamp = Get-IntuneAppContentFingerprint -App $same[0]
+                    if ($contentStamp) {
+                        try { if ($contentStamp -ne (Get-PackageContentFingerprint -PackageFolder (Split-Path -Parent $row.FullPath))) { $row.IntuneDefinition = 'changed' } }
+                        catch { Write-Host ("{0}: the package content could not be compared with Intune ({1})" -f $key, $_.Exception.Message) -ForegroundColor Yellow }
+                    }
+                }
             }
         }
         # Muss das Paket neu gebaut werden? Nur eine Zeile mit Definition kann gebaut werden. Build package erzeugt den

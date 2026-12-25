@@ -75,7 +75,7 @@ try {
 
     # 3: keine doppelte Zeile fuer eine definierte App
     $defined = & $row 'Defined - 1.0'
-    Test-That ($defined.Count -eq 1 -and -not $defined[0].IntuneOnly -and $defined[0].Origin -eq '') 'a defined app became an intune-only row'
+    Test-That ($defined.Count -eq 1 -and -not $defined[0].IntuneOnly -and $defined[0].Origin -eq 'tool') 'a defined app became an intune-only row'
 
     # 4: andere Version
     Test-That ((& $row 'Versioned - 2.0')[0].Intune -like 'other version*') "defined app with only another version in Intune: '$((& $row 'Versioned - 2.0')[0].Intune)'"
@@ -91,8 +91,15 @@ try {
     $planFor = { param([string]$key) @($plan | Where-Object { $_.Key -eq $key })[0] }
     Test-That ((& $planFor 'Theirs - 6.0').Apps.Count -eq 0 -and (& $planFor 'Theirs - 6.0').Reason -match 'not created by this tool') 'retire plan: a foreign app was planned'
     Test-That ((& $planFor 'Ours - 5.0').Apps.Count -eq 1) 'retire plan: an app created by the tool was not planned'
-    Test-That ((& $planFor 'Mixed - 7.0').Apps.Count -eq 2) 'retire plan: the duplicate with a note was not planned completely'
+    Test-That ((& $planFor 'Mixed - 7.0').Apps.Count -eq 1 -and (& $planFor 'Mixed - 7.0').Foreign -eq 1) 'retire plan: of a duplicate only the app with the note may be planned'
     Test-That ((& $planFor 'Defined - 1.0').Apps.Count -eq 1) 'retire plan: the defined app was not planned'
+    # Gleicher Name und gleiche Version wie eine Definition, aber von Hand angelegt
+    $byHand = @(Get-AppInventory -Definitions $defs -PacketRoot (Join-Path $work 'packets') -RootDir $rootDir -IntuneApps @((New-App 'Defined' '1.0' '')) 6>$null)
+    $defined = @($byHand | Where-Object { $_.Key -eq 'Defined - 1.0' })
+    Test-That (@(Get-RetirePlan -Rows $defined)[0].Apps.Count -eq 0) 'retire plan: an app made by hand was planned, only because a definition has the same name and version'
+    Test-That (-not (Get-InventoryActionState -Rows $defined).Remove) 'Remove is offered for an app this tool did not create'
+    $deploy = @(Get-DeployPlan -Rows @($defined | ForEach-Object { $_.BuildReason = ''; $_ }))
+    Test-That ($deploy[0].Action -eq 'Update' -and $deploy[0].Reason -match 'NOT created by this tool') "publish plan for a foreign app: $($deploy[0].Action) $($deploy[0].Reason)"
 }
 finally {
     foreach ($f in @(Get-ChildItem -LiteralPath $work -Recurse -File -ErrorAction SilentlyContinue)) { Remove-Item -LiteralPath $f.FullName -Force }

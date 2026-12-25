@@ -149,7 +149,17 @@ function Get-ToolConfig {
     )
 
     $configPath = Get-ToolConfigPath -RootDir $RootDir
-    return (Get-Content -Raw -Path $configPath -Encoding UTF8 | ConvertFrom-Json)
+    # Die Meldung von ConvertFrom-Json (5.1) zitiert den ganzen Text, also auch clientSecret - und sie stuende im Transcript.
+    $config = $null
+    try { $config = Get-Content -Raw -LiteralPath $configPath -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json }
+    catch [System.ArgumentException] { }
+    if ($config -isnot [System.Management.Automation.PSCustomObject]) {
+        throw ("{0} is not valid JSON - a common cause is a single backslash in packetRoot (write C:\\IntuneApps). Correct the file, or delete it to start again from config.sample.json." -f $configPath)
+    }
+    if ([string]::IsNullOrWhiteSpace([string]$config.packetRoot)) {
+        throw ("packetRoot is empty in {0} - enter the folder for the packages, for example C:\\IntuneApps." -f $configPath)
+    }
+    return $config
 }
 
 function Start-ToolTranscript {
@@ -294,7 +304,7 @@ function Write-DeploymentSummary {
     foreach ($name in $Skipped)   { Write-Host ("  SKIPPED {0}" -f $name) -ForegroundColor Yellow }
 
     if ($failCount -gt 0) {
-        Write-Host "A failed upload can leave an app without content in Intune - remove those entries." -ForegroundColor Yellow
+        Write-Host "A failed upload of a NEW app can leave an entry without content (shown as 'no content') - remove that entry. An app that was to be UPDATED stays: do not remove it, its assignments would be lost - publish it again." -ForegroundColor Yellow
     }
 }
 
@@ -334,13 +344,33 @@ function Initialize-IntuneConnection {
         throw "No tenant selected - aborting."
     }
 
-    if ($Force -or (-not (Test-IntuneAccessToken))) {
+    # Ein gueltiges Token zaehlt nur, wenn es mit genau diesem Eintrag geholt wurde (Name, App, Secret).
+    $entry = '{0}|{1}|{2}' -f $Tenant.name, $Tenant.appid, $Tenant.clientSecret
+    if ($Force -or $global:IntuneWin32HelperTokenEntry -cne $entry -or (-not (Test-IntuneAccessToken))) {
         $placeholder = Get-TenantPlaceholder -Tenant $Tenant
         if ($placeholder) { throw ("Tenant '{0}' still has the sample values ({1}) - fill it in under Settings (gear icon), tab Tenants." -f $Tenant.name, $placeholder) }
         Write-Host ("Authenticating against tenant [{0}]" -f $Tenant.name)
+        # Connect-MSIntuneGraph (1.5.0) wirft bei einem Fehler nicht, es meldet ihn nur. Bliebe das alte Token stehen, zeigte
+        # das Fenster den neuen Tenant und arbeitete im alten weiter. Darum: vorher leeren, nachher pruefen.
+        $global:IntuneWin32HelperTokenEntry = $null
+        $global:AuthenticationHeader = $null
+        $global:AccessToken = $null
+        $global:AccessTokenTenantID = $null
+        $said = @{ Warnings = @(); Errors = @() }
         $null = Invoke-IntuneModuleCall -Label 'Connect-MSIntuneGraph' -Operation {
-            Connect-MSIntuneGraph -TenantID $Tenant.name -ClientId $Tenant.appid -ClientSecret $Tenant.clientSecret -Verbose
+            $signInWarnings = $null; $signInErrors = $null
+            Connect-MSIntuneGraph -TenantID $Tenant.name -ClientId $Tenant.appid -ClientSecret $Tenant.clientSecret -Verbose `
+                -WarningAction SilentlyContinue -WarningVariable signInWarnings -ErrorAction SilentlyContinue -ErrorVariable signInErrors
+            $said.Warnings = @($signInWarnings); $said.Errors = @($signInErrors)
         }
+        if (-not $global:AuthenticationHeader) {
+            $global:AccessToken = $null
+            $why = (@($said.Errors) + @($said.Warnings) | ForEach-Object { ([string]$_ -replace '\s+', ' ').Trim() } | Where-Object { $_ } | Select-Object -Unique) -join ' '
+            if (-not $why) { $why = 'the module returned no token and no reason' }
+            if ($Tenant.clientSecret) { $why = $why.Replace([string]$Tenant.clientSecret, '***') }
+            throw ("Sign-in to tenant '{0}' failed: {1}" -f $Tenant.name, $why)
+        }
+        $global:IntuneWin32HelperTokenEntry = $entry
     }
     else {
         Write-Host ("Access token still valid for tenant [{0}]." -f $Tenant.name)

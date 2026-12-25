@@ -43,7 +43,8 @@ $null = New-Item -ItemType Directory -Force -Path $packets
 
 function New-App([string]$name, [string]$version, [string]$id = '', [string]$content = '1', [string]$state = 'published') {
     [pscustomobject]@{ id = $(if ($id) { $id } else { "id-$name-$version" }); displayName = $name; displayVersion = $version; publishingState = $state
-                       committedContentVersion = $content; createdDateTime = '2024-01-01T10:00:00Z' }
+                       committedContentVersion = $content; createdDateTime = '2024-01-01T10:00:00Z'
+                       notes = $(if ($name -eq 'Foreign') { '' } else { 'Created by IntuneWin32Helper 2.0.9' }) }
 }
 function New-TestPackage([string]$name, [string]$version) {
     $folder = Join-Path $packets "$name - $version"

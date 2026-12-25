@@ -99,7 +99,8 @@ Test-That ($settings -notmatch 'Binding\("clientSecret"\)') 'the settings window
 
 # 4) Beispielwerte
 function Test-IntuneAccessToken { $false }
-function Invoke-IntuneModuleCall { $script:signIns++ }
+$script:connect = { $global:AuthenticationHeader = @{ Authorization = "Bearer $ClientId" } }
+function Connect-MSIntuneGraph { [CmdletBinding()] param($TenantID, $ClientId, $ClientSecret) $script:signIns++; $script:signedInTo = $TenantID; . $script:connect }
 $script:signIns = 0
 $sample = [IO.File]::ReadAllText((Join-Path $rootDir 'Config\config.sample.json')) | ConvertFrom-Json
 foreach ($tenant in $sample.tenants) {
@@ -108,8 +109,38 @@ foreach ($tenant in $sample.tenants) {
     Test-That ($message -match 'sample values \(name, appid, clientSecret\)') "sample tenant '$($tenant.name)': '$message'"
 }
 Test-That ($script:signIns -eq 0) 'a sign-in was attempted with sample values'
-$null = Initialize-IntuneConnection -Tenant ([pscustomobject]@{ name = 'contoso.onmicrosoft.com'; appid = '3f2504e0-4f89-11d3-9a0c-0305e82c3301'; clientSecret = 'x' }) -Tenants $sample.tenants 6>$null
+$a = [pscustomobject]@{ name = 'contoso.onmicrosoft.com'; appid = '3f2504e0-4f89-11d3-9a0c-0305e82c3301'; clientSecret = 'secret-a' }
+$b = [pscustomobject]@{ name = 'fabrikam.onmicrosoft.com'; appid = '3f2504e0-4f89-11d3-9a0c-0305e82c3302'; clientSecret = 'secret-b' }
+$global:IntuneWin32HelperTokenEntry = $null; $global:AuthenticationHeader = $null
+$null = Initialize-IntuneConnection -Tenant $a -Tenants @($a, $b) 6>$null 4>$null
 Test-That ($script:signIns -eq 1) 'a filled-in tenant is not signed in'
+
+# 5) Nie mit dem Token eines anderen Tenants weiterarbeiten
+function Test-IntuneAccessToken { [bool]$global:AuthenticationHeader }
+$null = Initialize-IntuneConnection -Tenant $a -Tenants @($a, $b) 6>$null 4>$null
+Test-That ($script:signIns -eq 1) 'a token that is still valid for the same entry is not reused'
+$null = Initialize-IntuneConnection -Tenant $b -Tenants @($a, $b) 6>$null 4>$null
+Test-That ($script:signedInTo -eq $b.name) 'another tenant without -Force keeps the token of the previous one'
+$a.clientSecret = 'secret-new'
+$script:connect = { Write-Error 'AADSTS7000222: the provided client secret keys for app are expired. secret-new'; Write-Warning 'no token' }
+$message = ''
+try { $null = Initialize-IntuneConnection -Tenant $a -Tenants @($a, $b) -Force 6>$null 4>$null } catch { $message = $_.Exception.Message }
+Test-That ($message -match 'AADSTS7000222' -and $message -notmatch 'secret-new') "a failed sign-in: '$message'"
+Test-That (-not $global:AuthenticationHeader) 'after a failed sign-in the token of the previous tenant is still there'
+Test-That ($null -eq (Connect-InventoryTenant -Tenants @($a, $b) -Tenant $a 6>$null 4>$null)) 'the tool stays connected after a failed sign-in'
+
+# 6) Kaputte Konfiguration: keine Geheimnisse in der Meldung
+$bad = Join-Path ([System.IO.Path]::GetTempPath()) ('iw32h-cfg-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+$null = New-Item -ItemType Directory -Path (Join-Path $bad 'Config') -Force
+try {
+    foreach ($text in '{ "packetRoot": "C:\IntuneApps", "tenants": [ { "clientSecret": "TOPSECRET" } ] }', '{ "packetRoot": "", "tenants": [ { "clientSecret": "TOPSECRET" } ] }') {
+        [IO.File]::WriteAllText((Join-Path $bad 'Config\config.json'), $text)
+        $global:Error.Clear(); $detail = ''
+        try { $null = Get-ToolConfig -RootDir $bad } catch { $detail = [string]$_ + (Format-ErrorDetail $_) }
+        Test-That ($detail -match 'config\.json' -and $detail -notmatch 'TOPSECRET') "broken config.json: '$detail'"
+    }
+}
+finally { $null = Remove-PackageFolder -Path $bad -PacketRoot ([System.IO.Path]::GetTempPath()) 6>$null }
 
 if ($problems.Count -gt 0) {
     foreach ($p in $problems) { [Console]::WriteLine("FAIL: $p") }

@@ -14,7 +14,8 @@ See https://blog.zarenko.net/intune-apps-verteilen-leicht-gemacht/<br><br>
    ```powershell
    powershell.exe -ExecutionPolicy Bypass -File .\start-IntuneWin32Helper.ps1
    ```
-4. Gear icon > tab **Tenants**: tenant name (`contoso.onmicrosoft.com`) or tenant id, application (client) id, client secret. Remove the
+4. On the first start a tenant list may appear because of the two sample entries - close it. Gear icon > tab **Common**: `packetRoot` is the folder for the
+   packages (`C:\IntuneApps` by default, created if missing). Tab **Tenants**: tenant name (`contoso.onmicrosoft.com`) or tenant id, application (client) id, client secret. Remove the
    sample entries. As long as an entry still has the sample values, the tool says so and does not try to sign in.
 5. **Check tenant** shows step by step whether entry, sign-in, permission and read access are fine.
 
@@ -55,12 +56,14 @@ writes the note `Created by IntuneWin32Helper <version>` into every app it creat
 note is *created by this tool* (view *Intune only (created by this tool)*), an app without it is
 **foreign** - made by hand, by another tool, or from the Enterprise App Catalog. Foreign apps are
 hidden in the default view (the status line says how many); *Foreign apps in Intune* and *Everything,
-incl. foreign apps* show them. A foreign app can never be retired from here - that protection sits in
-`Get-RetirePlan`, not only in the button. Every app without the note shows up as foreign.
+incl. foreign apps* show them. A foreign app can never be retired from here, not even when a definition has the same name
+and version - that protection sits in `Get-RetirePlan`, not only in the button. **Publish** on such a definition takes the app
+over: the plan says `NOT created by this tool`, and the default answer is then **No**. Every app without the note shows up as foreign.
 
 The tenant is chosen once at the start (not asked at all when only one is configured) and can be
 switched in the window; a switch signs in again, because a token that is still valid for the
-*previous* tenant would otherwise be reused. Without a tenant the tool keeps working - the Intune
+*previous* tenant would otherwise be reused. If the sign-in fails, the old token is dropped and the reason (`AADSTS...`) is shown. The questions
+before publishing and removing name the tenant. Without a tenant the tool keeps working - the Intune
 column is simply empty.
 
 **Check tenant** answers "does the app registration have what the tool needs?" before the first deploy
@@ -94,7 +97,7 @@ choosing the rows to build) with a test that lists every state, and a check that
 | What you want | What you do |
 | --- | --- |
 | **A new app** | **Add...** (the editor offers WinGet, MSI and *From installer...*), **Build package**, **Publish to Intune** |
-| **A new version** of an app (another version number, the old one goes away) | **New version...**, put the installer into `Files\`, **Build package**, **Publish to Intune**; then select the old version and **Remove from Intune**. The two versions are two apps in Intune; assignments are not carried over |
+| **A new version** of an app (another version number, the old one goes away) | **New version...** (check `InstallCmd` and `MsiProductCode`, they are copied from the old row), **Build package** (it asks for the installer), **Publish to Intune**; then select the old version and **Remove from Intune**. The two versions are two apps in Intune; assignments are not carried over |
 | **The same version, brought up to date** (the definition was edited, an older package, a new template) | **Edit...** the definition if needed, **Build package**, **Publish to Intune** - the app in Intune is updated in place and its assignments stay |
 | **Take an app out** | **Remove from Intune** (asks first; definition and package stay) |
 | **Tidy up** | **Delete definition** (the row only), **Delete package** (the package folder, with or without a row) |
@@ -107,6 +110,11 @@ choosing the rows to build) with a test that lists every state, and a check that
 | **Publish to Intune** | a selected row can be published: its package matches the definition and the template (or it is a package without a definition), the app is not in Intune twice, has no empty entry there and is not already up to date |
 | **Delete package** | a selected row has a package folder |
 | **Remove from Intune** | an app of this name **and** version is in Intune and was created by this tool |
+
+**Build package waits in the console window** for an app that does not come from WinGet: it opens `Files\` in Explorer, you copy the installer there and
+press ENTER. If no command can be derived, it opens the script for you and waits once more. Before the package counts as `Ready`, the build checks that the
+scripts parse, that there is something to install, and that an MSI in `Files\` has the `MsiProductCode` and `Version` of the definition. A build that stops leaves
+no `Ready` package. The content of `Files\` survives a rebuild of the same version; changes made by hand to the scripts do not.
 
 The row tooltip spells out all three states, and the selection survives every action.
 
@@ -152,10 +160,13 @@ A dialog shows the plan - what is created, what is updated, what is skipped and 
 (nothing happens). Publish does not build and does not renew anything: a row whose package must be built first is
 skipped with that reason. If the tenant cannot be read, nothing is published. Running `deploy.ps1` by hand asks (`-Mode Ask`).
 
-**Does the app in Intune match the definition?** `deploy.ps1` writes the note `Created by IntuneWin32Helper <version>; definition <stamp>`
+**Does the app in Intune match the definition?** `deploy.ps1` writes the note `Created by IntuneWin32Helper <version>; definition <stamp>; content <stamp>`
 into the app, when it creates it and when it updates it; the inventory reads it back. Only a matching stamp is `up to date`. An app
 without a stamp (made by an older version of the tool or by hand) or with another one shows `publish (updates the app in Intune)`: nobody has
 checked that it is what the definition says, and one publish makes it so (assignments stay).
+
+The content stamp covers `Invoke-AppDeployToolkit.ps1`, `Config\`, `Files\` and `SupportFiles\` of the package: correct something there by hand after publishing, and the
+row shows `publish (updates the app in Intune)` again - no rebuild needed.
 
 **Does the package match the definition and the template?** `Build-AppPackage` stamps `deploy.ps1` with a short hash over the definition
 fields that go into the package and the app (`# ToolDefinitionFingerprint:`); the inventory compares it with the row of
@@ -170,7 +181,7 @@ Changing the template changes its fingerprint: existing packages show `Outdated,
 It asks first, listing every folder with its file count and size, and says that the definitions and the apps in Intune
 are not touched. The button is only enabled when the selection contains a row with a package, and the deletion
 itself (`Remove-AppPackages`) refuses on its own anything the tool did not make: a folder not named
-`<Name> - <Version>`, a folder without `deploy.ps1`, and anything outside `packetRoot`. Use *Show: Package without definition* and select all to clean up in
+`<Name> - <Version>`, a folder without `deploy.ps1` or with one that is not from this tool (such a script is not run either), and anything outside `packetRoot`. Use *Show: Package without definition* and select all to clean up in
 one go.
 
 **WinGet search.** *From WinGet...* in the editor opens a search dialog. The front
@@ -206,7 +217,7 @@ of the file the next time the tool saves it.
 The generated `deploy.ps1` and `detection.ps1` stay **inside** the package on purpose: the package
 is then a record of what was actually deployed, a template change cannot silently alter a package
 that was already tested. The price is that a template fix does not reach old packages by itself - which is
-exactly what the `Package` column makes visible (`template outdated`). `Write-DeployScript` stamps every package with a short hash over the templates
+exactly what the `Package` column makes visible (`Outdated, rebuild: template changed`). `Write-DeployScript` stamps every package with a short hash over the templates
 (`# ToolTemplateFingerprint:`), and the inventory compares it against the current state.
 `unstamped` means the package predates the stamp.
 
@@ -269,7 +280,10 @@ The `Apps.csv` in this repository is a working example. Look through it before y
 command of `Oracle_Database_Client`, for one, removes folders, registry keys and local groups).
 
 `DisplayName` and `Version` become the name of the package folder. Not possible in them: `\ / : * ? " < > |`, the brackets `[ ]` and
-the backtick; everything else, including `'` and `$`, is taken as text. The editor and the build apply the same rules - also to rows edited by
+the backtick; everything else, including `'` and `$`, is taken as text. Editing the file in **Excel** works: UTF-8, ANSI and UTF-16 with semicolon, comma or tab are recognised, and the tool saves it as UTF-8 with
+semicolons again. If someone changed the file while the window was open, nothing is overwritten; the previous state is kept in `Apps.csv.bak`.
+
+The editor and the build apply the same rules - also to rows edited by
 hand - and a row that cannot be built is refused **before** the existing package is touched. Refused as well: a path that would become longer
 than Windows allows, an unknown `Architecture` or `MinimumOS`, and an `InstallCmd` / `UninstallCmd` with a syntax error.
 

@@ -55,6 +55,7 @@ try {
         foreach ($entry in $Entries) {
             $sub = New-Item -Path (Join-Path $key ('e{0}' -f $i++))
             $null = New-ItemProperty -LiteralPath $sub.PSPath -Name DisplayName -Value $entry[0]
+            if ($entry[2]) { Set-RawValue -Key (($key -replace '^HKCU:\\', '') + '\' + $sub.PSChildName) }
             if ($null -ne $entry[1]) { $null = New-ItemProperty -LiteralPath $sub.PSPath -Name DisplayVersion -Value $entry[1] }
         }
     }
@@ -68,7 +69,11 @@ try {
         $null = & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $file
         return $LASTEXITCODE
     }
+    # Ein beschaedigter Eintrag, wie ihn aeltere NetBeans-Installer schreiben: ein DWORD mit 8 Byte. Get-ItemProperty wirft daran.
+    Add-Type -Namespace Iw32h -Name Reg -MemberDefinition '[System.Runtime.InteropServices.DllImport("advapi32", CharSet=System.Runtime.InteropServices.CharSet.Unicode)] public static extern int RegSetKeyValueW(System.IntPtr k, string s, string n, int t, byte[] d, int l);'
+    function Set-RawValue([string]$Key) { $rc = [Iw32h.Reg]::RegSetKeyValueW([IntPtr]::new(-2147483647), $Key, 'NoModify', 4, [byte[]](1, 0, 0, 0, 0, 0, 0, 0), 8); if ($rc) { throw "RegSetKeyValue $rc" } }
     $runs = @(
+        @{ Entries = @(@('Broken', '1.0', $true), @('Sample Tool', '2.0')); Name = 'Sample Tool'; Version = '2.0'; Exit = 0 },
         @{ Entries = @(, @('Sample Tool', '2025')); Name = 'Sample Tool'; Version = '2025'; Exit = 0 },
         @{ Entries = @(, @('Sample Tool', '2024')); Name = 'Sample Tool'; Version = '2025'; Exit = 1 },
         @{ Entries = @(@('Sample Tool 1.0', '1.0'), @('Sample Tool 2.0', '2.0')); Name = 'Sample Tool'; Version = '2.0'; Exit = 0 },

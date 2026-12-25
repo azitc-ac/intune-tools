@@ -525,13 +525,25 @@ function Start-InventoryLoop {
         $packetRoot = [string]$config.packetRoot
         if ($packetRoot -and -not (Test-Path -LiteralPath $packetRoot)) { $null = New-Item -ItemType Directory -Path $packetRoot -Force }
 
+        # Der gewaehlte Tenant kommt ebenso frisch aus der Konfiguration - sonst liefe alles mit dem alten Secret weiter.
+        if ($tenant) {
+            $current = $tenants | Where-Object { [string]$_.name -eq [string]$tenant.name } | Select-Object -First 1
+            if (-not $current) { Write-Host ("Tenant '{0}' is no longer configured." -f $tenant.name) -ForegroundColor Yellow; $intuneApps = $null }
+            $tenant = $current
+        }
+
         if ($reloadIntune) {
             $intuneApps = $null
             if ($tenant) { $intuneApps = Read-TenantWin32Apps }
             $reloadIntune = $false
         }
 
-        $definitions = @(Read-AppsCsv -RootDir $RootDir)
+        try { $definitions = @(Read-AppsCsv -RootDir $RootDir) }
+        catch {
+            $again = Show-ConfirmDialog -Text ("Apps.csv could not be read:`n`n{0}`n`nTry again? (No closes the tool.)" -f (Format-ErrorDetail $_)) -Title 'IntuneWin32Helper' -Buttons YesNo -Icon Warning -Default Yes
+            if ($again -eq 'Yes') { continue }
+            return
+        }
         $columns     = @(Get-AppsCsvColumns -Definitions $definitions)
         $inventory   = @(Get-AppInventory -Definitions $definitions -PacketRoot $packetRoot -RootDir $RootDir -IntuneApps $intuneApps)
 
@@ -648,7 +660,7 @@ function Start-InventoryLoop {
                     $existing = @($targets | Where-Object { $_.HasPackage })
                     $go = $true
                     if ($existing.Count -gt 0) {
-                        $answer = Show-ConfirmDialog -Text ("{0} of the selected rows already have a package. Building creates it again from the definition; changes made by hand inside the package are lost.`n`nContinue?" -f $existing.Count) -Title 'Build package' -Buttons YesNo -Icon Warning -Default No
+                        $answer = Show-ConfirmDialog -Text ("{0} of the selected rows already have a package. Building creates it again from the definition; changes made by hand to the scripts inside the package are lost, the content of Files\ is kept.`n`nContinue?" -f $existing.Count) -Title 'Build package' -Buttons YesNo -Icon Warning -Default No
                         $go = ($answer -eq 'Yes')
                     }
                     if ($go -and $targets.Count -gt 0) {
@@ -677,7 +689,7 @@ function Start-InventoryLoop {
                         Write-Host "No tenant - nothing was removed." -ForegroundColor Yellow
                     }
                     else {
-                        $null = Invoke-InventoryRetire -Selection $selection -RootDir $RootDir -PacketRoot $packetRoot
+                        $null = Invoke-InventoryRetire -Selection $selection -RootDir $RootDir -PacketRoot $packetRoot -TenantName ([string]$tenant.name)
                         $reloadIntune = $true
                     }
                 }

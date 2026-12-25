@@ -736,8 +736,11 @@ $script:webStatus.Enqueue('{"value":[{"id":"2","displayName":"B"}],"@odata.nextL
 $script:webStatus.Enqueue('{"value":[{"id":"1","displayName":"A"}]}')
 $groups = @(Search-Groups 'x')
 Assert ($groups.Count -eq 2 -and $groups[0].displayName -eq 'A' -and $script:webCalls[1].Uri -like '*page2') 'group search: all pages, sorted'
+$script:webCalls.Clear()
+$script:webStatus.Enqueue('{"value":[{"id":"2","displayName":"B"}],"@odata.nextLink":"https://graph.microsoft.com/v1.0/page2"}')
+Assert (@(Search-Groups '').Count -eq 1 -and $script:webCalls.Count -eq 1) 'group search: without a term only the first page'
 $script:webStatus.Enqueue('{"value":[]}')
-Assert (@(Search-Groups '').Count -eq 0) 'group search: no hit is an empty list'
+Assert (@(Search-Groups 'none').Count -eq 0) 'group search: no hit is an empty list'
 $script:Sleep = $oldSleep
 
 Remove-Item Function:\Invoke-MgGraphRequest, Function:\Invoke-WebRequest

@@ -43,7 +43,43 @@ function Read-AppsCsv {
 
     $path = Get-AppsCsvPath -RootDir $RootDir
     if (-not (Test-Path -LiteralPath $path)) { return @() }
-    return @(Import-Csv -LiteralPath $path -Delimiter ';')
+    $bytes = [System.IO.File]::ReadAllBytes($path)
+    $script:AppsCsvSeen = @{ Path = $path; Hash = (Get-BytesHash -Bytes $bytes) }
+
+    # Excel speichert je nach Auswahl UTF-8, ANSI oder UTF-16, mit Semikolon, Komma oder Tabulator. Falsch gelesen gingen Umlaute
+    # beim naechsten Speichern verloren, oder die Liste waere ohne Meldung leer.
+    $encoding = 'UTF-8'
+    if ($bytes.Length -ge 2 -and $bytes[0] -eq 0xFF -and $bytes[1] -eq 0xFE) { $text = [System.Text.Encoding]::Unicode.GetString($bytes, 2, $bytes.Length - 2); $encoding = 'UTF-16' }
+    else {
+        try { $text = (New-Object System.Text.UTF8Encoding $false, $true).GetString($bytes) }
+        catch { $text = [System.Text.Encoding]::Default.GetString($bytes); $encoding = 'ANSI' }
+    }
+    $text = $text.TrimStart([char]0xFEFF)
+    if (-not $text.Trim()) { return @() }
+    $header = ($text -split "\r?\n", 2)[0]
+    $delimiter = @(';', ',', "`t") | Where-Object { $names = @($header.Split($_) | ForEach-Object { $_.Trim().Trim('"') }); $names -contains 'DisplayName' -and $names -contains 'Version' } | Select-Object -First 1
+    if (-not $delimiter) { throw ("{0}: the first line has no columns DisplayName and Version (separated by semicolon, comma or tab)." -f $path) }
+    if ($encoding -ne 'UTF-8' -or $delimiter -ne ';') {
+        Write-Host ("Apps.csv is {0} with '{1}' as separator (saved by Excel?) - read as such; the next change saves it as UTF-8 with semicolons." -f $encoding, $(if ($delimiter -eq "`t") { 'tab' } else { $delimiter })) -ForegroundColor Yellow
+    }
+
+    if ($encoding -eq 'UTF-8') { $rows = @(Import-Csv -LiteralPath $path -Delimiter $delimiter -Encoding UTF8) }
+    else {
+        $copy = [System.IO.Path]::GetTempFileName()
+        try {
+            [System.IO.File]::WriteAllText($copy, $text, (New-Object System.Text.UTF8Encoding $true))
+            $rows = @(Import-Csv -LiteralPath $copy -Delimiter $delimiter -Encoding UTF8)
+        }
+        finally { Remove-Item -LiteralPath $copy -Force -ErrorAction SilentlyContinue }
+    }
+    # Leerzeilen (Excel schreibt sie als ;;;;) sind keine Definitionen
+    return @($rows | Where-Object { @($_.PSObject.Properties.Value | Where-Object { ([string]$_).Trim() }).Count -gt 0 })
+}
+
+function Get-BytesHash {
+    param([Parameter(Mandatory = $true)][AllowEmptyCollection()][byte[]]$Bytes)
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try { return [BitConverter]::ToString($sha.ComputeHash($Bytes)) } finally { $sha.Dispose() }
 }
 
 function Save-AppsCsv {
@@ -60,6 +96,15 @@ function Save-AppsCsv {
 
     $path    = Get-AppsCsvPath -RootDir $RootDir
     $columns = @(Get-AppsCsvColumns -Definitions $Rows)
+
+    # Hat jemand die Datei geaendert, seit sie gelesen wurde (Kollege, Excel)? Dann nicht ueberschreiben.
+    if (Test-Path -LiteralPath $path) {
+        $now = Get-BytesHash -Bytes ([System.IO.File]::ReadAllBytes($path))
+        if ($script:AppsCsvSeen -and $script:AppsCsvSeen.Path -eq $path -and $script:AppsCsvSeen.Hash -ne $now) {
+            throw 'Apps.csv was changed by someone else since it was read. Nothing was saved, the list is read again now - please repeat the change.'
+        }
+        Copy-Item -LiteralPath $path -Destination "$path.bak" -Force   # der Stand vor dieser Aenderung
+    }
 
     # Stabil sortieren: Sort-Object ist unter 5.1 nicht stabil, und ein zweiter Sortierschluessel
     # (Version) vertauscht sonst Zeilen gleichen Namens bei jedem Speichern - die Datei zeigt
@@ -79,6 +124,7 @@ function Save-AppsCsv {
         # Export-Csv schreibt ohne Zeilen auch keine Kopfzeile - dann waere die Datei leer.
         ('"' + ($columns -join '";"') + '"') | Set-Content -LiteralPath $path -Encoding UTF8
     }
+    $script:AppsCsvSeen = @{ Path = $path; Hash = (Get-BytesHash -Bytes ([System.IO.File]::ReadAllBytes($path))) }
 }
 
 function Get-AppRecordProblem {
@@ -106,6 +152,15 @@ function Get-AppRecordProblem {
             return ("{0} '{1}' contains characters that cannot be used for the package folder: {2}" -f $field, $value, $shown)
         }
     }
+    foreach ($field in 'DisplayName', 'Version') {
+        if ([string]$Record.$field -ne ([string]$Record.$field).Trim()) { return "$field '$([string]$Record.$field)' starts or ends with a space - the package would never be matched to this row." }
+    }
+    if (-not ([string]$Record.Publisher).Trim()) { return 'Publisher is empty - Intune requires one.' }
+    $arp = [string]$Record.ArpName
+    if ($arp -match '[\*\?\[\]`]') { return "ArpName '$arp' contains a wildcard character (* ? [ ] or the backtick) - it is compared as the beginning of the name, and the uninstall removes every match." }
+    $code = ([string]$Record.MsiProductCode).Trim()
+    if ($code -and $code -notmatch '^\{[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}\}$') { return "MsiProductCode '$code' is not a product code like {23170F69-40C1-2702-2409-000001000000}." }
+    if ($code -and $version.Trim() -ne 'LatestAvailable' -and $version.Trim() -notmatch '^\d+(\.\d+){1,3}$') { return "Version '$version' cannot be compared by the native MSI detection - use 2 to 4 numbers, or leave MsiProductCode empty." }
     if ($version -match '[. ]$') { return "Version '$version' ends with a dot or a space - Windows drops it from the folder name." }
 
     $id = ([string]$Record.ProgramID).Trim()

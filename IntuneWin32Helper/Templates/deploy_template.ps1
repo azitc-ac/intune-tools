@@ -143,7 +143,7 @@ $UninstallCommandLine = $commandLines.Uninstall
 # Vermerk in der App: "Created by IntuneWin32Helper <Version>; definition <Stempel>". Der Stempel ist der Stand der
 # Definition, aus der dieses Paket gebaut wurde; das Inventar liest ihn aus Intune zurueck und kann so sagen, ob die
 # App dort der Definition von heute entspricht (Format-IntuneAppNotes / Get-IntuneAppDefinitionFingerprint).
-$AppNotes = Format-IntuneAppNotes -ToolVersion "#TOOLVER#" -DefinitionFingerprint "#DEFFP#"
+$AppNotes = Format-IntuneAppNotes -ToolVersion "#TOOLVER#" -DefinitionFingerprint "#DEFFP#" -ContentFingerprint (Get-PackageContentFingerprint -PackageFolder $PSScriptRoot)
 
 # Ergebnis des Uploads. Add-IntuneWin32App wirft bei einem fehlgeschlagenen Upload
 # oder Commit KEINE Exception, sondern schreibt nur eine Warnung und gibt $null zurueck
@@ -185,7 +185,7 @@ elseif ($Mode -eq 'Update') {
         Set-TenantAppRequirement -Id $UpdateAppId -RequirementRule $RequirementRule
         # Das Modul meldet einen Fehler mitunter nur als Warnung: nachlesen, ob die Befehlszeile angekommen ist.
         $readBack = Invoke-IntuneModuleCall -Label 'Get-IntuneWin32App' -Operation { Get-IntuneWin32App -ID $UpdateAppId }
-        if (-not $readBack -or [string]$readBack.installCommandLine -ne [string]$InstallCommandLine) {
+        if (-not $readBack -or [string]$readBack.installCommandLine -ne [string]$InstallCommandLine -or [string]$readBack.notes -ne [string]$AppNotes) {
             throw ("The package content of '{0}' was replaced, but its definition (detection rule, commands) could not be updated in Intune - see the warnings above." -f $Displayname)
         }
         Write-Host "Definition of the app is up to date in Intune."

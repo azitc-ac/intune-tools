@@ -119,6 +119,10 @@ function Invoke-PackageDeploy {
     # Ohne sie wuerde das deploy.ps1 selbst entscheiden - und im Bulk-Lauf immer eine neue App
     # anlegen. Das ist ein Programmierfehler und bricht VOR dem ersten Upload ab.
     foreach ($app in $appsToDeploy) {
+        # Das Skript laeuft hier mit dem Tenant-Eintrag samt Secret: nur eigene Skripte starten.
+        if (-not (Test-ToolDeployScript -Path $app.FullPath)) {
+            throw ("'{0}' was not made by this tool - it is not run, nothing was published." -f $app.FullPath)
+        }
         $mode = [string]$app.Mode
         if ($mode -ne 'New' -and $mode -ne 'Update') {
             throw ("Deploy of '{0} - {1}' has no decision (Mode '{2}'): the plan from Get-DeployPlan is missing." -f $app.AppName, $app.AppVersion, $mode)
@@ -207,7 +211,8 @@ function Get-DeployPlan {
             $action = 'Skip'; $reason = 'the entry in Intune has no content - remove it in Intune first'
         }
         else {
-            $action = 'Update'; $appId = [string]$same[0].id; $reason = 'already in Intune'
+            $action = 'Update'; $appId = [string]$same[0].id
+            $reason = $(if (Test-IntuneAppCreatedByTool -App $same[0]) { 'already in Intune' } else { 'NOT created by this tool - publishing replaces its content and settings' })
         }
 
         [pscustomobject]@{
@@ -246,7 +251,7 @@ function Invoke-InventoryDeploy {
         [Parameter(Mandatory = $true)][string]$RootDir,
         [Parameter(Mandatory = $true)][string]$PacketRoot,
         [Parameter(Mandatory = $true)][string]$ToolVersion,
-        [scriptblock]$Ask = { param($Text, $Buttons) Show-ConfirmDialog -Text $Text -Title 'Publish to Intune' -Buttons $Buttons -Icon Question -Default $(if ($Buttons -eq 'OK') { 'OK' } else { 'Yes' }) }
+        [scriptblock]$Ask = { param($Text, $Buttons, $Careful) Show-ConfirmDialog -Text $Text -Title 'Publish to Intune' -Buttons $Buttons -Icon $(if ($Careful) { 'Warning' } else { 'Question' }) -Default $(if ($Buttons -eq 'OK') { 'OK' } elseif ($Careful) { 'No' } else { 'Yes' }) }
     )
 
     $keys = @(@($Selection) | ForEach-Object { [string]$_.Key })
@@ -272,7 +277,8 @@ function Invoke-InventoryDeploy {
     $update = @($plan | Where-Object { $_.Action -eq 'Update' })
     $skip   = @($plan | Where-Object { $_.Action -eq 'Skip' })
 
-    $textParts = @()
+    $textParts = @("Tenant: $([string]$Tenant.name)")
+    $foreign = @($update | Where-Object { -not (Test-IntuneAppCreatedByTool -App @($_.Row.IntuneSame)[0]) })
     if ($create.Count -gt 0) { $textParts += ("Create in Intune ({0}):`n{1}" -f $create.Count, (& $describe $create)) }
     if ($update.Count -gt 0) { $textParts += ("Update the app in Intune ({0}):`n{1}`n  Package content, detection rule, commands, requirement and icon are replaced; the assignments stay." -f $update.Count, (& $describe $update)) }
     if ($skip.Count -gt 0)   { $textParts += ("Skip ({0}):`n{1}" -f $skip.Count, (& $describe $skip)) }
@@ -285,7 +291,8 @@ function Invoke-InventoryDeploy {
         $textParts += 'Continue?'
     }
 
-    $answer = [string](& $Ask ($textParts -join "`n`n") $buttons)
+    # Eine App, die jemand anders angelegt hat, wird nur auf ausdrueckliches Ja uebernommen: Vorgabe ist dann Nein.
+    $answer = [string](& $Ask ($textParts -join "`n`n") $buttons ($foreign.Count -gt 0))
     if ($buttons -eq 'OK') { return $null }
     if ($answer -ne 'Yes') {
         Write-Host "Publish cancelled - nothing was changed." -ForegroundColor Yellow

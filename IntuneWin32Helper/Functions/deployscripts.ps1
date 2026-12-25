@@ -55,6 +55,14 @@ function Get-TemplateFingerprint {
     finally { $sha.Dispose() }
 }
 
+function Test-ToolDeployScript {
+    <# Stammt dieses deploy.ps1 aus der Vorlage dieses Werkzeugs? Aeltere Pakete tragen noch keinen Stempel, laden aber functions.ps1 ueber $rootDir. #>
+    param([Parameter(Mandatory = $true)][string]$Path)
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $false }
+    $raw = [string](Get-Content -LiteralPath $Path -Raw)
+    return ($raw -match '(?m)^#\s*ToolTemplateFingerprint:' -or ($raw -match '\$rootDir' -and $raw -match 'functions\.ps1'))
+}
+
 function Get-PackageTemplateFingerprint {
     <#
         Liest den Vorlagen-Stempel aus einem erzeugten deploy.ps1. Leer heisst:
@@ -136,6 +144,56 @@ function Get-PackageDefinitionFingerprint {
     return $value
 }
 
+function Get-PackageContentFingerprint {
+    <#
+        Kurz-Hash ueber das, was ein Mensch im Paket aendert: Invoke-AppDeployToolkit.ps1, Config\, Files\ und SupportFiles\ unter in\.
+        deploy.ps1 schreibt ihn in den Vermerk der App; das Inventar vergleicht ihn mit dem Ordner von heute. So fuehrt eine
+        Handkorrektur nach dem Veroeffentlichen wieder zu "publish". Grosse Dateien: Laenge, erstes und letztes MB.
+    #>
+    param([Parameter(Mandatory = $true)][string]$PackageFolder)
+    $in = Join-Path $PackageFolder 'in'
+    if (-not (Test-Path -LiteralPath $in -PathType Container)) { return '' }
+    $files = @()
+    $script = Join-Path $in 'Invoke-AppDeployToolkit.ps1'
+    if (Test-Path -LiteralPath $script) { $files += Get-Item -LiteralPath $script }
+    foreach ($name in 'Config', 'Files', 'SupportFiles') {
+        $folder = Join-Path $in $name
+        if (Test-Path -LiteralPath $folder) { $files += @(Get-ChildItem -LiteralPath $folder -Recurse -File -Force) }
+    }
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $builder = New-Object System.Text.StringBuilder
+        $root = (Get-Item -LiteralPath $in).FullName.TrimEnd('\')
+        foreach ($file in @($files | Sort-Object FullName)) {
+            $part = 1MB
+            $stream = New-Object System.IO.FileStream($file.FullName, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, ([System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete))
+            try {
+                if ($stream.Length -le 4 * $part) { $hash = $sha.ComputeHash($stream) }
+                else {
+                    $buffer = New-Object byte[] (2 * $part)
+                    $null = $stream.Read($buffer, 0, $part)
+                    $null = $stream.Seek(-$part, [System.IO.SeekOrigin]::End)
+                    $null = $stream.Read($buffer, $part, $part)
+                    $hash = $sha.ComputeHash($buffer)
+                }
+            }
+            finally { $stream.Dispose() }
+            $null = $builder.Append($file.FullName.Substring($root.Length).ToLowerInvariant()).Append('|').Append($file.Length).Append('|').Append([BitConverter]::ToString($hash)).Append("`n")
+        }
+        $final = $sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($builder.ToString()))
+        return ([BitConverter]::ToString($final).Replace('-', '').Substring(0, 12).ToLowerInvariant())
+    }
+    finally { $sha.Dispose() }
+}
+
+function Get-IntuneAppContentFingerprint {
+    <# Liest den Inhalts-Stempel aus dem Vermerk einer Intune-App. Leer: veroeffentlicht, bevor es ihn gab - dann ist keine Aussage moeglich. #>
+    param([Parameter(Mandatory = $true)]$App)
+    $match = [regex]::Match([string]$App.notes, '^Created by IntuneWin32Helper[^;]*;.*;\s*content\s+([0-9a-f]{12})\s*$')
+    if ($match.Success) { return $match.Groups[1].Value }
+    return ''
+}
+
 function Format-IntuneAppNotes {
     <#
         Der Vermerk, den deploy.ps1 beim Anlegen UND beim Update in die App schreibt:
@@ -145,17 +203,21 @@ function Format-IntuneAppNotes {
     #>
     param(
         [AllowEmptyString()][string]$ToolVersion = '',
-        [AllowEmptyString()][string]$DefinitionFingerprint = ''
+        [AllowEmptyString()][string]$DefinitionFingerprint = '',
+        [AllowEmptyString()][string]$ContentFingerprint = ''
     )
     $text = ('Created by IntuneWin32Helper {0}' -f $ToolVersion).TrimEnd()
-    if ($DefinitionFingerprint -match '^[0-9a-f]{12}$') { $text += ('; definition {0}' -f $DefinitionFingerprint) }
+    if ($DefinitionFingerprint -match '^[0-9a-f]{12}$') {
+        $text += ('; definition {0}' -f $DefinitionFingerprint)
+        if ($ContentFingerprint -match '^[0-9a-f]{12}$') { $text += ('; content {0}' -f $ContentFingerprint) }
+    }
     return $text
 }
 
 function Get-IntuneAppDefinitionFingerprint {
     <# Liest den Definitions-Stempel aus dem Vermerk einer Intune-App. Leer: die App hat keinen (angelegt vor dem Stempel, von Hand oder fremd). #>
     param([Parameter(Mandatory = $true)]$App)
-    $match = [regex]::Match([string]$App.notes, '^Created by IntuneWin32Helper[^;]*;\s*definition\s+([0-9a-f]{12})\s*$')
+    $match = [regex]::Match([string]$App.notes, '^Created by IntuneWin32Helper[^;]*;\s*definition\s+([0-9a-f]{12})\s*(?:;.*)?$')
     if ($match.Success) { return $match.Groups[1].Value }
     return ''
 }

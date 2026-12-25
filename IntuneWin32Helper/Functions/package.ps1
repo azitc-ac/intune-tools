@@ -42,7 +42,7 @@ function Remove-PackageFolder {
     if (-not (Test-Path -LiteralPath $full)) { return $false }
 
     Write-Host ("Removing existing package folder: {0}" -f $full) -ForegroundColor Yellow
-    Remove-Item -LiteralPath $full -Recurse -Force
+    Remove-Item -LiteralPath $full -Recurse -Force -ErrorAction Stop   # eine gesperrte Datei ist ein Fehler, kein "schon geloescht"
     return $true
 }
 
@@ -166,6 +166,55 @@ function Test-PackagePathLength {
     return ("The package path would be {0} characters long, Windows allows {1}: shorten DisplayName or Version by {2} characters, or use a shorter packetRoot (Settings)." -f $total, $Limit, ($total - $Limit))
 }
 
+function Get-UserFiles {
+    <# Der Inhalt von Files\ ohne den Platzhalter der PSADT-Vorlage ("Add Setup Files Here.txt"). #>
+    param([Parameter(Mandatory = $true)][string]$Path, [switch]$Recurse)
+    return @(Get-ChildItem -LiteralPath $Path -Recurse:$Recurse -Force -ErrorAction SilentlyContinue | Where-Object { $_.PSIsContainer -or $_.Name -notmatch '^Add .* Here\.txt$' })
+}
+
+function Get-PackageContentProblem {
+    <#
+        Passt der Inhalt von Files\ zur Definition? Error: das Paket kann so nicht richtig arbeiten. Warnings: vermutlich ein Versehen,
+        typisch nach "New version" (die Zeile uebernimmt ProductCode und Dateinamen der alten Version).
+    #>
+    param(
+        [Parameter(Mandatory = $true)][string]$ContentPath,
+        [AllowEmptyString()][string]$MsiProductCode = '',
+        [AllowEmptyString()][string]$Version = '',
+        [AllowEmptyString()][string]$InstallCmd = ''
+    )
+    $files = @(Get-UserFiles -Path (Join-Path $ContentPath 'Files') -Recurse | Where-Object { -not $_.PSIsContainer })
+    $result = [pscustomobject]@{ Error = ''; Warnings = @(); FileCount = $files.Count }
+
+    $msis = @($files | Where-Object { $_.Extension -eq '.msi' })
+    if ($MsiProductCode.Trim() -and $msis.Count -gt 0) {
+        $found = @($msis | ForEach-Object { $p = Get-MsiProperties -Path $_.FullName; [pscustomobject]@{ Name = $_.Name; Code = [string]$p.ProductCode; Version = [string]$p.ProductVersion } })
+        $readable = @($found | Where-Object { $_.Code })
+        $match = @($readable | Where-Object { $_.Code -eq $MsiProductCode.Trim() })
+        if ($readable.Count -gt 0 -and $match.Count -eq 0) {
+            $result.Error = ("MsiProductCode in the definition is {0}, but {1} has {2} (version {3}). Intune would never detect the app and install it again and again. Correct MsiProductCode and Version (Edit, From installer...) and build again; Files\ is kept." -f $MsiProductCode.Trim(), $readable[0].Name, $readable[0].Code, $readable[0].Version)
+        }
+        elseif ($match.Count -gt 0) {
+            $have = $null; $want = $null
+            if ([version]::TryParse($match[0].Version, [ref]$have) -and [version]::TryParse($Version.Trim(), [ref]$want) -and $have -lt $want) {
+                $result.Error = ("Version in the definition is {0}, but {1} installs {2}. The detection asks for at least {0} and would never find it. Correct Version and build again; Files\ is kept." -f $Version.Trim(), $match[0].Name, $match[0].Version)
+            }
+        }
+    }
+
+    if ($InstallCmd.Trim()) {
+        $ast = [System.Management.Automation.Language.Parser]::ParseInput($InstallCmd, [ref]$null, [ref]$null)
+        $names = @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.StringConstantExpressionAst] }, $true) | ForEach-Object { $_.Value } |
+            Where-Object { $_ -match '^[^\\/:*?"<>|]+\.(exe|msi|msix|appx|cmd|bat)$' } | Select-Object -Unique)
+        foreach ($name in $names) {
+            if (@($files | Where-Object { $_.Name -eq $name }).Count -eq 0 -and -not (Get-Command -Name $name -CommandType Application -ErrorAction SilentlyContinue)) {
+                $result.Warnings += ("InstallCmd uses '{0}', but there is no such file in Files\ ({1})." -f $name, $(if ($files.Count) { ($files | Select-Object -First 5 | ForEach-Object { $_.Name }) -join ', ' } else { 'empty' }))
+            }
+        }
+    }
+    return $result
+}
+
 function Build-AppPackage {
     <#
         .SYNOPSIS
@@ -201,9 +250,21 @@ function Build-AppPackage {
     if ($problem) { throw $problem }
 
     Write-Host "Creating PSADT application: $AppNameCombined" -ForegroundColor Cyan
-    if($RemoveExisting -eq $true){
-        $null = Remove-PackageFolder -Path $SourcePath -PacketRoot $PacketRoot
+    # Der Installer in Files\ gehoert dem Benutzer: bei einem Neubau derselben Version wandert er mit, statt geloescht zu werden.
+    $keptFiles = ''
+    if ($RemoveExisting -eq $true) {
+        $oldFiles = Join-Path $SourcePath 'in\Files'
+        if (@(Get-UserFiles -Path $oldFiles).Count -gt 0) {
+            $keptFiles = Join-Path $PacketRoot ('.files-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+            [System.IO.Directory]::Move($oldFiles, $keptFiles)
+        }
+        try { $null = Remove-PackageFolder -Path $SourcePath -PacketRoot $PacketRoot }
+        catch {
+            if ($keptFiles -and (Test-Path -LiteralPath (Split-Path -Parent $oldFiles)) -and -not (Test-Path -LiteralPath $oldFiles)) { [System.IO.Directory]::Move($keptFiles, $oldFiles) }
+            throw ("The existing package folder could not be removed completely (is a file open?): {0}" -f $_.Exception.Message)
+        }
     }
+    try {
     $null = New-ADTTemplate -Destination $PacketRoot -Name $AppNameCombined
 
     # Auf die Vorlagen-Dateien warten, die gleich gebraucht werden - nicht pauschal mehrere Sekunden
@@ -221,6 +282,18 @@ function Build-AppPackage {
     $null = New-Item -ItemType Directory -Path "$SourcePath\in"
     $null = New-Item -ItemType Directory -Path "$SourcePath\out"
     Move-IntoFolder -Items $psadtdirs -Destination "$SourcePath\in"
+    if ($keptFiles) {
+        $null = New-Item -ItemType Directory -Path "$SourcePath\in\Files" -Force
+        Move-IntoFolder -Items @(Get-UserFiles -Path $keptFiles) -Destination "$SourcePath\in\Files"
+        foreach ($rest in @(Get-ChildItem -LiteralPath $keptFiles -Force)) { Remove-Item -LiteralPath $rest.FullName -Force }   # nur noch der Platzhalter
+        [System.IO.Directory]::Delete($keptFiles)
+        $keptFiles = ''
+        Write-Host "Kept the content of Files\ from the previous build." -ForegroundColor Yellow
+    }
+    }
+    finally {
+        if ($keptFiles -and (Test-Path -LiteralPath $keptFiles)) { Write-Host ("The content of Files\ of the previous package is in {0}" -f $keptFiles) -ForegroundColor Yellow }
+    }
 
     # PSADT soll in die IME-Logs schreiben
     if (-not (Set-PsadtLogPath -ConfigFile "$SourcePath\in\Config\config.psd1")) {
@@ -249,7 +322,7 @@ function Build-AppPackage {
 
     # einpflegen von publisher, appname, version ins invoke-AppDeployToolkit.ps1
     # Update der Invoke-AppDeployToolkit.ps1, außer im Fall des Zero-Config Deployment mit 1 single MSI, dann darf hier nichts angepasst werden
-    if(-not $App.SingleMSI){
+    if(-not (ConvertTo-InteractiveFlag -Value ([string]$App.SingleMSI))){
         Write-Host "Copying and customizing: Invoke-AppDeployToolkit.ps1"
         $null = Set-PsadtAppHeader -Path "$SourcePath\in\Invoke-AppDeployToolkit.ps1" -Publisher ([string]$AppPublisher) -AppName $AppName -AppVersion $AppVersion
     }
@@ -277,15 +350,7 @@ function Build-AppPackage {
     # Logo: ein Pfad, der nie abbricht und nichts zu Dritten hochlaedt.
     $null = Resolve-PackageLogo -AppFolder $SourcePath -AppName $AppName -LogoUrl $App.logoURL -RootDir $RootDir
 
-    #deploy template an App anpassen und kopieren
-    # Einziger Aufrufer von Write-DeployScript: ein Paket entsteht nur beim Bauen.
-    $null = Write-DeployScript -AppFolder $SourcePath -AppName $AppName -AppVersion $AppVersion `
-        -Publisher $AppPublisher -Description $desc -RootDir $RootDir -ToolVersion $ToolVersion `
-        -Architecture ([string]$App.Architecture) -MinimumOS ([string]$App.MinimumOS) `
-        -MsiProductCode ([string]$App.MsiProductCode) -Interactive ([string]$App.Interactive) `
-        -DefinitionFingerprint (Get-DefinitionFingerprint -Record $App -RootDir $RootDir)
-
-    foreach ($script in "$SourcePath\in\Invoke-AppDeployToolkit.ps1", "$SourcePath\detection.ps1", "$SourcePath\deploy.ps1") {
+    foreach ($script in "$SourcePath\in\Invoke-AppDeployToolkit.ps1", "$SourcePath\detection.ps1") {
         $null = Assert-ScriptParses -Path $script
     }
 
@@ -293,6 +358,8 @@ function Build-AppPackage {
     # Nicht-WinGet-App gibt es keine Quelle, aus der das Tool sie holen
     # koennte. Die Befehle dagegen leitet es selbst ab.
     if($AppVersion -ne "LatestAvailable"){
+        $present = @(Get-UserFiles -Path "$SourcePath\in\Files")
+        if ($present.Count -gt 0) { Write-Host ("Files\ already contains: {0}" -f (($present | Select-Object -First 5 | ForEach-Object { $_.Name }) -join ', ')) -ForegroundColor Yellow }
         Write-Host "ToDo: now add/copy all required files for setup, then press ENTER" -ForegroundColor Cyan
         explorer "$SourcePath\in\Files"
         pause
@@ -319,14 +386,37 @@ function Build-AppPackage {
             $needsEditor = $false
         }
 
+        $filled = $false
         if($needsEditor){
             Write-Host "ToDo: check the Install & Uninstall sections, then press ENTER." -ForegroundColor Cyan
-            Open-ScriptForEditing -Path "$SourcePath\in\Invoke-AppDeployToolkit.ps1"
+            $psadtScript = "$SourcePath\in\Invoke-AppDeployToolkit.ps1"
+            $before = [System.IO.File]::ReadAllText($psadtScript)
+            Open-ScriptForEditing -Path $psadtScript
             pause
+            # Ein Tippfehler soll nicht die ganze Handarbeit kosten: zweimal nachbessern lassen, dann abbrechen
+            foreach ($attempt in 1..2) {
+                try { Assert-ScriptParses -Path $psadtScript; break }
+                catch { Write-Host ("{0}`nToDo: correct it in the editor, save, then press ENTER." -f $_.Exception.Message) -ForegroundColor Yellow; pause }
+            }
+            $filled = [System.IO.File]::ReadAllText($psadtScript) -cne $before
         }
+        else { $filled = $true }
         # Abgeleitete oder von Hand ergaenzte Befehle
         $null = Assert-ScriptParses -Path "$SourcePath\in\Invoke-AppDeployToolkit.ps1"
+        $content = Get-PackageContentProblem -ContentPath "$SourcePath\in" -MsiProductCode ([string]$App.MsiProductCode) -Version $AppVersion -InstallCmd ([string]$App.InstallCmd)
+        foreach ($warning in $content.Warnings) { Write-Host ("CHECK: {0}" -f $warning) -ForegroundColor Yellow }
+        if ($content.Error) { throw $content.Error }
+        if ($content.FileCount -eq 0 -and -not $filled) { throw 'Files\ is empty and no install command was entered - this package would install nothing. Put the installer into Files\ and build again.' }
     }
+
+    # deploy.ps1 zuletzt: es macht den Ordner zum Paket ("Ready"). Bricht der Bau vorher ab, gibt es nichts zu veroeffentlichen.
+    # Einziger Aufrufer von Write-DeployScript: ein Paket entsteht nur beim Bauen.
+    $null = Write-DeployScript -AppFolder $SourcePath -AppName $AppName -AppVersion $AppVersion `
+        -Publisher $AppPublisher -Description $desc -RootDir $RootDir -ToolVersion $ToolVersion `
+        -Architecture ([string]$App.Architecture) -MinimumOS ([string]$App.MinimumOS) `
+        -MsiProductCode ([string]$App.MsiProductCode) -Interactive ([string]$App.Interactive) `
+        -DefinitionFingerprint (Get-DefinitionFingerprint -Record $App -RootDir $RootDir)
+    $null = Assert-ScriptParses -Path "$SourcePath\deploy.ps1"
 
     return $SourcePath
 }
@@ -414,6 +504,7 @@ function Remove-AppPackages {
         $folder = Split-Path -Parent ([string]$row.FullPath)
         if ((Split-Path -Leaf $folder) -ne $key)             { $skipped += ("{0}: folder name '{1}' is not '<Name> - <Version>' - not made by this tool" -f $key, (Split-Path -Leaf $folder)); continue }
         if (-not (Test-Path -LiteralPath (Join-Path $folder 'deploy.ps1'))) { $skipped += ("{0}: no deploy.ps1 in the folder" -f $key); continue }
+        if (-not (Test-ToolDeployScript -Path (Join-Path $folder 'deploy.ps1'))) { $skipped += ("{0}: deploy.ps1 was not made by this tool" -f $key); continue }
 
         try {
             if (Remove-PackageFolder -Path $folder -PacketRoot $PacketRoot) { $removed += $key }

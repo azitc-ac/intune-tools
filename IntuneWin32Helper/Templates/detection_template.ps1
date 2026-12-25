@@ -96,10 +96,17 @@ Function Test-AppInstallation {
         $applicationData = @()
         foreach ($registryPath in $registryPaths) {
             try {
-                $applicationData += Get-ChildItem -Path $registryPath -ErrorAction SilentlyContinue |
-                    Get-ItemProperty |
-                    Where-Object { $_.DisplayName -like $searchPattern } |
-                    Select-Object -Property DisplayName, DisplayVersion
+                # Jeder Schluessel einzeln und nur die zwei Werte: ein beschaedigter Eintrag eines anderen Programms liess
+                # Get-ItemProperty werfen und verdeckte damit alle uebrigen.
+                foreach ($key in @(Get-ChildItem -Path $registryPath -ErrorAction SilentlyContinue)) {
+                    try {
+                        $entryName = [string]$key.GetValue('DisplayName')
+                        if ($entryName -like $searchPattern) {
+                            $applicationData += New-Object PSObject -Property @{ DisplayName = $entryName; DisplayVersion = [string]$key.GetValue('DisplayVersion') }
+                        }
+                    }
+                    catch { Write-Log "Entry $($key.Name) skipped: $($_.Exception.Message)" }
+                }
             } catch {
                 continue
             }

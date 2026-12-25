@@ -21,10 +21,12 @@ function Get-RetirePlan {
         if ([string]$row.Intune -eq 'not checked') {
             throw ("The Intune state of '{0}' was not read - nothing can be retired without it." -f $row.Key)
         }
-        # Fremde Apps (nur in Intune, ohne den Vermerk dieses Werkzeugs) loescht dieser Weg nie: es gibt
-        # keine Definition, die sagt, dass das Werkzeug fuer sie zustaendig ist.
-        $protected = ($row.IntuneOnly -and [string]$row.Origin -eq 'foreign')
-        $apps = @(@($(if ($protected) { @() } else { $row.IntuneSame })) | Where-Object { $_ -and -not [string]::IsNullOrWhiteSpace([string]$_.id) } | ForEach-Object {
+        # Fremde Apps (ohne den Vermerk dieses Werkzeugs) loescht dieser Weg nie, auch nicht, wenn es hier eine Definition
+        # mit gleichem Namen und gleicher Version gibt. Geprueft wird jede App einzeln.
+        $all  = @(@($row.IntuneSame) | Where-Object { $_ -and -not [string]::IsNullOrWhiteSpace([string]$_.id) })
+        $ours = @($all | Where-Object { Test-IntuneAppCreatedByTool -App $_ })
+        $protected = ($all.Count -gt 0 -and $ours.Count -eq 0)
+        $apps = @($ours | ForEach-Object {
             [pscustomobject]@{
                 Id         = [string]$_.id
                 Name       = [string]$_.displayName
@@ -37,6 +39,7 @@ function Get-RetirePlan {
             Key    = [string]$row.Key
             Row    = $row
             Apps   = $apps
+            Foreign = ($all.Count - $ours.Count)
             Reason = $(if ($protected) { 'not created by this tool - not retired from here' } elseif ($apps.Count -eq 0) { 'no app with this name and version in Intune' } else { '' })
         }
     }
@@ -86,6 +89,7 @@ function Format-RetireTargets {
         $head = [string]$target.Key
         if ($target.Apps.Count -gt 1) { $head += ('   <- {0} apps with this name and version, ALL are deleted' -f $target.Apps.Count) }
         $lines += $head
+        if ($target.Foreign -gt 0) { $lines += ('    ({0} more app(s) with this name and version were not created by this tool and stay)' -f $target.Foreign) }
         foreach ($app in $target.Apps) {
             $info   = Get-TenantAppAssignmentInfo -Id $app.Id
             $assign = $(if ($info.Known) { 'assignments: {0}' -f $info.Count } else { 'assignments: could not be read' })
@@ -183,6 +187,7 @@ function Invoke-InventoryRetire {
         [Parameter(Mandatory = $true)]$Selection,
         [Parameter(Mandatory = $true)][string]$RootDir,
         [Parameter(Mandatory = $true)][string]$PacketRoot,
+        [string]$TenantName = '',
         [scriptblock]$Ask = { param($Text, $Buttons) Show-ConfirmDialog -Text $Text -Title 'Remove from Intune' -Buttons $Buttons -Icon Warning -Default $(if ($Buttons -eq 'YesNo') { 'No' } else { 'OK' }) }
     )
 
@@ -198,12 +203,12 @@ function Invoke-InventoryRetire {
     $rows    = @($inventory | Where-Object { $keys -contains $_.Key })
     $targets = @(Get-RetirePlan -Rows $rows | Where-Object { $_.Apps.Count -gt 0 })
     if ($targets.Count -eq 0) {
-        $null = & $Ask 'None of the selected rows has an app with this name and version in Intune.' 'OK'
+        $null = & $Ask 'None of the selected rows has an app with this name and version in Intune that was created by this tool.' 'OK'
         return $null
     }
 
     $count = (@($targets | ForEach-Object { $_.Apps.Count }) | Measure-Object -Sum).Sum
-    $text = ("Delete {0} app(s) in Intune?`n`n{1}`n`nThe apps AND their assignments are deleted in Intune. This cannot be undone.`nThe definition in Apps.csv and the package folder stay, so the app can be published again - without its assignments." -f $count, (Format-RetireTargets -Targets $targets))
+    $text = ("Tenant: {2}`n`nDelete {0} app(s) in Intune?`n`n{1}`n`nThe apps AND their assignments are deleted in Intune. This cannot be undone.`nThe definition in Apps.csv and the package folder stay, so the app can be published again - without its assignments." -f $count, (Format-RetireTargets -Targets $targets), $(if ($TenantName) { $TenantName } else { '(unknown)' }))
     if ([string](& $Ask $text 'YesNo') -ne 'Yes') {
         Write-Host "Retire cancelled - nothing was changed." -ForegroundColor Yellow
         return $null

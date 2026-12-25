@@ -186,7 +186,7 @@ try {
     if (-not (Test-AppRecord -Record ([pscustomobject]@{ DisplayName = '';      Version = '1.0' }) -Others $others)) { $problems += "Test-AppRecord accepts an empty name" }
     if (-not (Test-AppRecord -Record ([pscustomobject]@{ DisplayName = 'X';     Version = '  ' }) -Others $others)) { $problems += "Test-AppRecord accepts an empty version" }
     if (-not (Test-AppRecord -Record ([pscustomobject]@{ DisplayName = 'Taken'; Version = '2.0' }) -Others $others)) { $problems += "Test-AppRecord accepts a duplicate Name+Version" }
-    if (Test-AppRecord -Record ([pscustomobject]@{ DisplayName = 'Taken'; Version = '3.0' }) -Others $others)       { $problems += "Test-AppRecord rejects a new version of an existing app" }
+    if (Test-AppRecord -Record ([pscustomobject]@{ DisplayName = 'Taken'; Version = '3.0'; Publisher = 'x' }) -Others $others)       { $problems += "Test-AppRecord rejects a new version of an existing app" }
 
     # ------------------------------------------------------------------ 4) verwaiste Ordner
     # Frisches Inventar: DefOnly (nur Definition), WithPkg und Old (Definition + Paket), Orphan (Paket ohne Definition).
@@ -197,13 +197,16 @@ try {
     $noScript = Join-Path $packets 'NoScript - 1.0'                  # kein deploy.ps1
     $outside = Join-Path $work 'outside\Outside - 1.0'               # ausserhalb der Wurzel
     foreach ($dir in $weird, $noScript, $outside) { $null = New-Item -ItemType Directory -Force -Path $dir }
-    foreach ($file in (Join-Path $weird 'deploy.ps1'), (Join-Path $outside 'deploy.ps1')) { Set-Content -LiteralPath $file -Value '# test' }
+    foreach ($file in (Join-Path $weird 'deploy.ps1'), (Join-Path $outside 'deploy.ps1')) { Set-Content -LiteralPath $file -Value '# ToolTemplateFingerprint: abc' }
+    $other = Join-Path $packets 'Printer - 2024'; $null = New-Item -ItemType Directory -Force -Path $other                 # deploy.ps1 von jemand anderem
+    Set-Content -LiteralPath (Join-Path $other 'deploy.ps1') -Value 'Write-Host mine'
     function New-FakeRow([string]$key, [string]$folder, [bool]$hasScript) {
         [pscustomobject]@{ Key = $key; HasDefinition = $false; HasPackage = $true; FullPath = (Join-Path $folder 'deploy.ps1') }
     }
     $extra = @(
         (New-FakeRow 'weird - 1'          $weird    $true),
         (New-FakeRow 'NoScript - 1.0'     $noScript $false),
+        (New-FakeRow 'Printer - 2024'     $other    $true),
         (New-FakeRow 'Outside - 1.0'      $outside  $true)
     )
 
@@ -219,6 +222,7 @@ try {
     }
     if ($defs.Count -lt 3) { $problems += "packages: the definitions must stay (Apps.csv rows are not touched)" }
     if (-not (Test-Path -LiteralPath $weird))                 { $problems += "orphans: folder not named '<Name> - <Version>' was deleted" }
+    if (-not (Test-Path -LiteralPath $other))                 { $problems += "orphans: a folder whose deploy.ps1 this tool did not make was deleted" }
     if (-not (Test-Path -LiteralPath $noScript))              { $problems += "orphans: folder without deploy.ps1 was deleted" }
     if (-not (Test-Path -LiteralPath $outside))               { $problems += "orphans: folder OUTSIDE the package root was deleted" }
     if (@($outcome.Failed | Where-Object { $_ -match 'Outside - 1.0' }).Count -ne 1) { $problems += "orphans: the outside folder should be reported as failed: $(@($outcome.Failed) -join ' | ')" }

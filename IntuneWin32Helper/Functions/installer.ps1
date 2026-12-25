@@ -262,7 +262,7 @@ function Get-MsiProperties {
             }
             $null = $view.GetType().InvokeMember('Close','InvokeMethod',$null,$view,$null)
         }
-    } catch { }
+    } catch { Write-Host ("MSI properties of '{0}' could not be read: {1}" -f (Split-Path -Leaf $Path), $_.Exception.Message) -ForegroundColor Yellow }
     return $props
 }
 
@@ -391,10 +391,12 @@ $arguments = @(
 '@
 $WingetDefaultCmdsPart3= @'
 $ArgumentList = $($arguments -join ' ').trim()
-$result=Start-ADTProcess -FilePath $wingetPath -ArgumentList "$ArgumentList" -PassThru
+# -CreateNoWindow: nur so liefert PSADT die Ausgabe des Programms
+$process = Start-ADTProcess -FilePath $wingetPath -ArgumentList "$ArgumentList" -CreateNoWindow -PassThru
+$result = (@($process.StdOut) + @($process.StdErr) -ne $null) -join "`r`n"
 $result = $result -replace 'Ôûê', '░' -replace 'ÔûÆ', '█' -replace 'Γûê', '█'
-Write-ADTLogEntry "WinGet output:"
-Write-ADTLogEntry $result
+Write-ADTLogEntry "WinGet exit code $($process.ExitCode), output:"
+if ($result.Trim()) { Write-ADTLogEntry $result }
 '@
 
     $WingetDefaultCmdsPart1 = $WingetDefaultCmdsPart1 -replace "<ACT>", $type -replace "<WINGETPROGRAMID>", $id

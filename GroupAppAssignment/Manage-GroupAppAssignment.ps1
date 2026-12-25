@@ -943,7 +943,8 @@ function Search-Groups {
         $uri = "https://graph.microsoft.com/v1.0/groups?`$search=$q&`$select=$sel&`$top=200"
         $found = Invoke-GraphPaged -Uri $uri -Headers @{ ConsistencyLevel = 'eventual' }
     } else {
-        $found = Invoke-GraphPaged -Uri "https://graph.microsoft.com/v1.0/groups?`$select=$sel&`$top=999"
+        # without a term only the first 200: the picker runs this on every open, a large tenant has tens of thousands
+        $found = @((Invoke-GaaGraph -Method GET -Uri "https://graph.microsoft.com/v1.0/groups?`$select=$sel&`$top=200" -ErrorAction Stop).value)
     }
     return @($found | Where-Object { $_ } | Sort-Object { $_.displayName })
 }

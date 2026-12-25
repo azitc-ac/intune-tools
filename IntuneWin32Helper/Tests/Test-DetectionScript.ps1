@@ -49,7 +49,7 @@ try {
     Test-That ([bool](Test-AppRecord -Record $both -Others @())) 'the editor accepts DetectionScript + MsiProductCode'
     Test-That (-not (Get-DetectionConflict -Record ([pscustomobject]@{ DetectionScript = 'd.ps1'; MsiProductCode = '' }))) 'DetectionScript alone is a conflict'
     Test-That (-not (Get-DetectionConflict -Record ([pscustomobject]@{ DetectionScript = ''; MsiProductCode = '{23170F69-40C1-2702-2409-000001000000}' }))) 'MsiProductCode alone is a conflict'
-    Test-That (-not (Test-AppRecord -Record ([pscustomobject]@{ DisplayName = 'X'; Version = '1.0'; DetectionScript = 'd.ps1' }) -Others @())) 'the editor refuses a valid DetectionScript'
+    Test-That (-not (Test-AppRecord -Record ([pscustomobject]@{ DisplayName = 'X'; Version = '1.0'; Publisher = 'P'; DetectionScript = 'd.ps1' }) -Others @())) 'the editor refuses a valid DetectionScript'
 
     # 4) kopieren
     $src = Join-Path $work 'src'
