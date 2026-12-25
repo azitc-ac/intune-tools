@@ -152,6 +152,9 @@ $strings = @{
         VerifyMismatch     = "Nach dem Speichern weicht Intune bei diesen Objekten ab (Anzeige zeigt jetzt den Ist-Stand):`n`n{0}"
         Restored           = 'alte Zuweisung wiederhergestellt'
         RestoreFailed      = 'WIEDERHERSTELLUNG FEHLGESCHLAGEN - das Objekt hat jetzt KEINE Zuweisung für dieses Ziel'
+        RestoreUnneeded    = 'in Intune steht für dieses Ziel trotzdem eine Zuweisung - die Anzeige zeigt den Ist-Stand'
+        ChangedMeanwhile   = 'die Zuweisung wurde seit dem Laden von jemand anderem geändert - nichts geschrieben; bitte prüfen und erneut speichern'
+        AccountChanged     = 'Bei der Anmeldung wurde ein anderes Konto oder ein anderer Tenant gewählt ({0}). Die geladenen Daten und offenen Änderungen wurden verworfen, nichts wurde geschrieben. Bitte die Gruppe neu auswählen.'
         StatusSaved        = 'Gespeichert  --  {0} Änderung(en), {1} Fehler'
         DiscardChanges     = "Es gibt {0} ungespeicherte Änderung(en). Verwerfen?"
         IsExcluded         = 'ausgeschlossen'
@@ -263,6 +266,9 @@ $strings = @{
         VerifyMismatch     = "After saving, Intune differs for these objects (the view now shows the live state):`n`n{0}"
         Restored           = 'previous assignment restored'
         RestoreFailed      = 'RESTORE FAILED - the object now has NO assignment for this target'
+        RestoreUnneeded    = 'Intune does have an assignment for this target nevertheless - the view shows the live state'
+        ChangedMeanwhile   = 'the assignment was changed by someone else since it was loaded - nothing written; please check and save again'
+        AccountChanged     = 'Another account or tenant was chosen at sign-in ({0}). The loaded data and pending changes were discarded, nothing was written. Please select the group again.'
         StatusSaved        = 'Saved  --  {0} change(s), {1} error(s)'
         DiscardChanges     = "There are {0} unsaved change(s). Discard them?"
         IsExcluded         = 'excluded'
@@ -985,6 +991,62 @@ function Get-LastSent {
     return ,$e.List
 }
 
+function Get-TargetKey {
+    # identifies the target of an assignment: type and group
+    param($Assignment)
+    return "$($Assignment.target.'@odata.type')|$($Assignment.target.groupId)"
+}
+
+function Merge-SentAssignments {
+    # The list last sent plus every target Intune shows that is not in it: a colleague added it meanwhile. Not taken
+    # over: targets the tool itself removed with that write - Intune may still show them for minutes.
+    param($Item, $Live)
+    $sent = Get-LastSent $Item
+    if ($null -eq $sent) { return ,@($Live) }
+    $entry = $script:LastSent[$Item.Key]
+    $known = @($sent | ForEach-Object { Get-TargetKey $_ }) + @($entry.Dropped)
+    $merged = @($sent)
+    foreach ($a in $Live) { if ($a -and [string]$a.source -ne 'policySets' -and $known -notcontains (Get-TargetKey $a)) { $merged += $a } }
+    return ,$merged
+}
+
+function Test-SameAssignmentState {
+    # is the live assignment still the one that was loaded? intent, exclusion, filter and settings
+    param($Live, $Loaded)
+    if (-not $Live -or -not $Loaded) { return (-not $Live -and -not $Loaded) }
+    foreach ($p in 'Intent', 'FilterId', 'FilterType') {
+        $a = [string]$Live.$p; $b = [string]$Loaded.$p
+        if ($p -eq 'FilterType') { if ($a -eq 'none') { $a = '' }; if ($b -eq 'none') { $b = '' } }
+        if ($a -ne $b) { return $false }
+    }
+    if ([bool]$Live.Exclude -ne [bool]$Loaded.Exclude) { return $false }
+    return ((ConvertTo-StableText $Live.Settings) -eq (ConvertTo-StableText $Loaded.Settings))
+}
+
+function ConvertTo-StableText {
+    # text of a settings object that does not depend on the order of its properties
+    param($Value)
+    if ($null -eq $Value) { return '' }
+    if ($Value -is [System.Collections.IDictionary]) { return '{' + ((@($Value.Keys) | Sort-Object | ForEach-Object { "$_=" + (ConvertTo-StableText $Value[$_]) }) -join ';') + '}' }
+    if ($Value -is [System.Management.Automation.PSCustomObject]) { return '{' + ((@($Value.PSObject.Properties) | Sort-Object Name | ForEach-Object { "$($_.Name)=" + (ConvertTo-StableText $_.Value) }) -join ';') + '}' }
+    if ($Value -is [System.Collections.IEnumerable] -and $Value -isnot [string]) { return '[' + ((@($Value) | ForEach-Object { ConvertTo-StableText $_ }) -join ',') + ']' }
+    return [string]$Value
+}
+
+function Invoke-AssignmentPost {
+    # POST of one assignment. 429 means "not executed": retried, because after a DELETE the target would be left without one.
+    param([string]$Uri, $Body)
+    for ($try = 1; $true; $try++) {
+        try {
+            Invoke-GaaGraph -Method POST -Uri $Uri -Body ($Body | ConvertTo-Json -Depth 20) -ContentType 'application/json' -ErrorAction Stop | Out-Null
+            return
+        } catch {
+            if ($try -ge 5 -or (Get-GraphErrorCode $_) -ne 'TooManyRequests') { throw $_ }
+            & $script:Sleep ($script:PollSeconds * $try)
+        }
+    }
+}
+
 function Get-GraphErrorCode {
     param($ErrorRecord)
     try { return [string](($ErrorRecord.ErrorDetails.Message | ConvertFrom-Json -ErrorAction Stop).error.code) } catch { return '' }
@@ -1077,8 +1139,9 @@ function Invoke-ItemWrite {
     if ($Item.Write -eq 'Replace') {
         # read the list fresh (and, where reads lag, stable) right before writing it back, so no other
         # target gets lost; resending the same complete list is harmless, so transient errors are retried
-        $current = Get-LastSent $Item
-        if ($null -eq $current) { $current = Read-StableAssignments $Item }
+        $current = Read-StableAssignments $Item
+        if ($Item.Eventual) { $current = Merge-SentAssignments $Item $current }   # reads lag here: no comparison with the loaded state
+        elseif (-not (Test-SameAssignmentState (ConvertTo-AssignmentState (Find-AssignmentForSelection $current $Selection) $Item.HasIntent) $Operation.From)) { throw $L.ChangedMeanwhile }
         $list = New-ReplaceAssignmentList -Current $current -Selection $Selection -Desired $Operation.To `
                     -AssignmentType $Item.AssignmentType -Carry $Operation.From
         $json = @{ assignments = $list } | ConvertTo-Json -Depth 20
@@ -1088,7 +1151,13 @@ function Invoke-ItemWrite {
             try {
                 Invoke-GaaGraph -Method POST -Uri "$($script:GraphBase)/$($Item.AssignAction)" -Body $json `
                     -ContentType 'application/json' -ErrorAction Stop | Out-Null
-                if ($Item.Eventual) { $script:LastSent[$Item.Key] = @{ Time = (& $script:Now); List = $list } }
+                if ($Item.Eventual) {
+                    # targets that were there and are not sent any more; earlier ones stay remembered while the entry is trusted
+                    $keys = @($list | ForEach-Object { Get-TargetKey $_ })
+                    $gone = @($current | ForEach-Object { Get-TargetKey $_ })
+                    if ($null -ne (Get-LastSent $Item)) { $gone += @($script:LastSent[$Item.Key].Dropped) }
+                    $script:LastSent[$Item.Key] = @{ Time = (& $script:Now); List = $list; Dropped = @($gone | Where-Object { $_ -and $keys -notcontains $_ } | Select-Object -Unique) }
+                }
                 return
             } catch {
                 if ($try -ge 5 -or $transient -notcontains (Get-GraphErrorCode $_)) { throw (Get-GraphErrorText $_) }
@@ -1096,6 +1165,10 @@ function Invoke-ItemWrite {
             }
         }
     }
+
+    # Right before writing: is it still what was loaded? Otherwise the filter or settings of a colleague would be overwritten.
+    try { $now = Find-AssignmentForSelection (Get-ItemAssignments $Item) $Selection } catch { throw (Get-GraphErrorText $_) }
+    if (-not (Test-SameAssignmentState (ConvertTo-AssignmentState $now $Item.HasIntent) $Operation.From)) { throw $L.ChangedMeanwhile }
 
     if ($Operation.Action -eq 'Remove' -or $Operation.Action -eq 'Change') {
         try {
@@ -1107,8 +1180,7 @@ function Invoke-ItemWrite {
                     -AppType $Item.Type -VppDeviceLicensing $VppDeviceLicensing -Carry $Operation.From `
                     -AssignmentType $Item.AssignmentType -HasIntent $Item.HasIntent
         try {
-            Invoke-GaaGraph -Method POST -Uri $base -Body ($body | ConvertTo-Json -Depth 20) `
-                -ContentType 'application/json' -ErrorAction Stop | Out-Null
+            Invoke-AssignmentPost -Uri $base -Body $body
         } catch {
             $msg = Get-GraphErrorText $_
             if ($Operation.Action -eq 'Change') {
@@ -1117,10 +1189,14 @@ function Invoke-ItemWrite {
                                -AppType $Item.Type -VppDeviceLicensing $VppDeviceLicensing -Carry $Operation.From `
                                -AssignmentType $Item.AssignmentType -HasIntent $Item.HasIntent
                 try {
-                    Invoke-GaaGraph -Method POST -Uri $base -Body ($restore | ConvertTo-Json -Depth 20) `
-                        -ContentType 'application/json' -ErrorAction Stop | Out-Null
+                    Invoke-AssignmentPost -Uri $base -Body $restore
                     $msg = "$msg ($($L.Restored))"
-                } catch { $msg = "$msg ($($L.RestoreFailed))" }
+                } catch {
+                    # the first POST may have worked although its answer got lost: look before claiming there is none
+                    $there = $null
+                    try { $there = Find-AssignmentForSelection (Get-ItemAssignments $Item) $Selection } catch { $there = $null }
+                    $msg = if ($there) { "$msg ($($L.RestoreUnneeded))" } else { "$msg ($($L.RestoreFailed))" }
+                }
             }
             throw $msg
         }
@@ -1766,19 +1842,39 @@ function Set-AccountDisplay {
     }
 }
 
+function Test-SameAccount {
+    # Another account or tenant than the data in the window came from? Then everything loaded belongs to the old one.
+    param($Context)
+    $who = "$($Context.Account)|$($Context.TenantId)"
+    $same = (-not $script:ConnectedAs -or $script:ConnectedAs -eq $who)
+    $script:ConnectedAs = $who
+    return $same
+}
+
+function Connect-ForMore {
+    # Sign in again for an additional permission. The account picker may bring another account: never go on with the old data then.
+    param([bool]$WithFilterNames, [bool]$WithConfig)
+    $ctx = Connect-GaaGraph -WithFilterNames $WithFilterNames -WithConfig $WithConfig
+    if (Test-SameAccount $ctx) { return }
+    $script:ItemByKey = @{}; $script:Original = @{}; $script:Desired = @{}; $script:LoadedCats = @{}
+    $script:LastSent = @{}; $script:FilterNames = @{}; $script:Selection = $null
+    Set-AccountDisplay $ctx
+    Set-SelectionText
+    throw ($L.AccountChanged -f "$($ctx.Account), $($ctx.TenantId)")
+}
+
 function Invoke-Connect {
     Set-Busy $true
     $lblStatus.Text = $L.StatusConnecting; $form.Update()
     try {
         $ctx = Connect-GaaGraph -WithFilterNames $chkFilterNames.Checked -WithConfig $script:NeedConfig
         $script:Connected = $true
-        $who = "$($ctx.Account)|$($ctx.TenantId)"
-        if ($script:ConnectedAs -and $script:ConnectedAs -ne $who) {
+        if (-not (Test-SameAccount $ctx)) {
             # other account or tenant: the loaded IDs belong to the old one - never write them to the new one
             $script:ItemByKey = @{}; $script:Original = @{}; $script:Desired = @{}; $script:LoadedCats = @{}
+            $script:LastSent = @{}
             $script:NeedReload = $true
         }
-        $script:ConnectedAs = $who
         Set-AccountDisplay $ctx
         $lblStatus.Text = ''
         if ($chkFilterNames.Checked) { Update-FilterNames }
@@ -1806,7 +1902,7 @@ function Update-FilterNames {
     if ($chkFilterNames.Checked -and $script:Connected) {
         try {
             if (-not (Test-HasScope @($script:FilterScope, $script:ConfigScope))) {
-                [void](Connect-GaaGraph -WithFilterNames $true -WithConfig $script:NeedConfig)
+                Connect-ForMore -WithFilterNames $true -WithConfig $script:NeedConfig
             }
             $f = Invoke-GraphPaged -Uri "$($script:GraphBase)/deviceManagement/assignmentFilters?`$select=id,displayName"
             foreach ($x in $f) { $script:FilterNames[[string]$x.id] = [string]$x.displayName }
@@ -1825,7 +1921,7 @@ function Import-Category {
     $cat = $script:Categories[$CatKey]
     if ($cat.NeedsConfigScope -and -not (Test-HasScope @($script:ConfigScope))) {
         $script:NeedConfig = $true
-        [void](Connect-GaaGraph -WithFilterNames $chkFilterNames.Checked -WithConfig $true)   # the one consent prompt
+        Connect-ForMore -WithFilterNames $chkFilterNames.Checked -WithConfig $true   # the one consent prompt
     }
     # no GetNewClosure(): a closure no longer sees the script's variables ($lblStatus, $form)
     $script:LoadingLabel = $cat.Label
@@ -1838,8 +1934,7 @@ function Import-Category {
         }
     }
     foreach ($it in $items) {
-        $sent = Get-LastSent $it
-        if ($null -ne $sent) { $it.Assignments = $sent }   # MAM: fresher than what Intune shows yet
+        if ($null -ne (Get-LastSent $it)) { $it.Assignments = Merge-SentAssignments $it $it.Assignments }   # MAM: fresher than what Intune shows yet
         $script:ItemByKey[$it.Key] = $it
         $st = ConvertTo-AssignmentState (Find-AssignmentForSelection $it.Assignments $script:Selection) $it.HasIntent
         if ($st) {
@@ -1873,7 +1968,7 @@ function Invoke-Load {
         foreach ($k in $cats) {
             try { Import-Category $k }
             catch {
-                if ($k -eq 'apps') { throw }
+                if ($k -eq 'apps' -or -not $script:Selection) { throw }   # no selection: the account changed
                 [void][System.Windows.Forms.MessageBox]::Show(($L.CategoryLoadFailed -f $script:Categories[$k].Label, (Get-GraphErrorText $_)), $L.TitleWarning, 'OK', 'Warning')
             }
         }
@@ -1905,6 +2000,7 @@ function Select-Category {
                     try { Import-Category $k }
                     catch {
                         [void][System.Windows.Forms.MessageBox]::Show(($L.CategoryLoadFailed -f $script:Categories[$k].Label, (Get-GraphErrorText $_)), $L.TitleWarning, 'OK', 'Warning')
+                        if (-not $script:Selection) { break }   # the account changed: nothing else to load
                     }
                 }
             } finally { Set-Busy $false }
@@ -2113,12 +2209,14 @@ function Invoke-Save {
     }
     $shown = @($lines | Select-Object -First 25)
     if ($lines.Count -gt 25) { $shown += ($L.SaveMore -f ($lines.Count - 25)) }
-    if ([System.Windows.Forms.MessageBox]::Show(($L.SaveConfirm -f $sel.Name, ($shown -join "`n")),
+    $where = "$($lblAccount.Text)`n`n"
+    if ([System.Windows.Forms.MessageBox]::Show($where + ($L.SaveConfirm -f $sel.Name, ($shown -join "`n")),
             $L.TitleConfirm, 'YesNo', 'Question') -ne 'Yes') { return }
 
     Set-Busy $true
     $errs = New-Object System.Collections.Generic.List[string]
     $mismatch = New-Object System.Collections.Generic.List[string]
+    $failedKeys = New-Object System.Collections.Generic.HashSet[string]
     $pendingMam = New-Object System.Collections.Generic.List[string]
     $vpp  = $chkVpp.Checked
     try {
@@ -2133,6 +2231,7 @@ function Invoke-Save {
                 $sym = '~'
                 if ($op.Action -eq 'Add') { $sym = '+' } elseif ($op.Action -eq 'Remove') { $sym = '-' }
                 $errs.Add("$sym [$($it.CategoryLabel)] $($it.Name): $($_.Exception.Message)")
+                [void]$failedKeys.Add([string]$op.Key)
             }
         }
 
@@ -2158,6 +2257,12 @@ function Invoke-Save {
             }
             $want = $op.To
             $ok = Test-StateMatches $live $want
+            if ($ok -and $want -and $op.From -and -not $want.Exclude -and -not $op.From.Exclude -and [string]$live.FilterId -ne [string]$op.From.FilterId) { $ok = $false }
+            if ($failedKeys.Contains($op.Key) -and -not $ok) {
+                # not written: the change stays pending, so it does not have to be entered again
+                if ($want) { $script:Desired[$it.Key] = [PSCustomObject]@{ Intent = $want.Intent; Exclude = $want.Exclude } } else { $script:Desired.Remove($it.Key) }
+                continue
+            }
             if (-not $ok) { $mismatch.Add("[$($it.CategoryLabel)] $($it.Name): $(Get-StateText $want $it.HasIntent)  <>  $(Get-StateText $live $it.HasIntent)") }
         }
     } finally {
@@ -2171,7 +2276,7 @@ function Invoke-Save {
         if (@($errs | Where-Object { $_.StartsWith('?') }).Count -gt 0) { $msg += $L.VerifyFailedHint }
         [void][System.Windows.Forms.MessageBox]::Show($msg, $L.TitleWarning, 'OK', 'Warning')
     }
-    if ($mismatch.Count -gt 0 -and $errs.Count -eq 0) {
+    if ($mismatch.Count -gt 0) {
         [void][System.Windows.Forms.MessageBox]::Show(($L.VerifyMismatch -f ($mismatch -join "`n")), $L.TitleWarning, 'OK', 'Warning')
     }
     if ($errs.Count -eq 0 -and $mismatch.Count -eq 0) {

@@ -5,7 +5,7 @@
 Gegenstück zum [Intune Bulk App Assignment Tool](https://github.com/TheJamberry/Intune-Bulk-App-Assignment-Tool):
 Das geht von den **Apps** aus („diese Apps an diese Gruppen"). Dieses Tool geht von der **Gruppe**
 aus – wie `CollectionMembership` in den [SCCM-RightClickTools](https://github.com/azitc-ac/SCCM-RightClickTools/tree/main/CollectionMembership) –
-und zeigt nicht nur Apps, sondern alles, was man einer (z. B. iOS-)Gruppe typischerweise zuweist.
+und zeigt nicht nur Apps, sondern auch die Richtlinien, die man einer (z. B. iOS-)Gruppe typischerweise zuweist.
 
 ```
 ┌ Kategorie ──────────┬ Nicht zugewiesen ─────┬──────────┬ Zugewiesen ─────────────────────────────┐
@@ -177,6 +177,16 @@ oder `Start-GroupAppAssignment.bat` doppelklicken (Parameter werden durchgereich
 
 ## Grenzen / Annahmen
 
+- **Nicht angezeigt:** administrative Vorlagen (ADMX), Remediations, Skripte, Feature-, Qualitäts- und Treiberupdate-Profile,
+  Registrierungskonfigurationen und Autopilot-Profile. „Alle“ heißt alle Kategorien dieses Tools, nicht alles, was Intune zuweisen
+  kann – für eine Übergabe diese zusätzlich im Admin Center prüfen. Zuweisungen an *Alle Benutzer* / *Alle Geräte* erreichen auch
+  die Mitglieder der Gruppe; sie erscheinen, wenn man dieses Ziel auswählt.
+- **Filter** werden angezeigt und bleiben erhalten, lassen sich hier aber nicht setzen. Eine neue Zuweisung hat keinen und gilt
+  sofort für die ganze Gruppe.
+- **Jemand anderes arbeitet gleichzeitig:** Direkt vor dem Schreiben liest das Tool die Zuweisung noch einmal; weichen Intent,
+  Ausschluss, Filter oder Einstellungen vom geladenen Stand ab, schreibt es nichts und sagt das. Beim App-Schutz (MAM) zeigt Intune
+  Änderungen verspätet: Von anderen hinzugefügte Ziele werden übernommen, sobald Intune sie zeigt; entfernt jemand anderes innerhalb
+  der 10 Minuten ein Ziel, wird das nicht bemerkt.
 - Es zählt nur die **direkte** Zuweisung an die Gruppe. Verschachtelte Gruppen (die Gruppe ist Mitglied
   einer zugewiesenen Gruppe) werden **nicht** aufgelöst.
 - `$expand=assignments` auf den Listen steht nicht in den dokumentierten Abfrageoptionen; fehlt die

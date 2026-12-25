@@ -475,22 +475,61 @@ Assert (@($sent).Count -eq 2 -and @($sent | Where-Object { $_.target.groupId -eq
 
 # write, Single: Change = DELETE the old, POST the new
 $script:calls = @()
-$script:responses = @{}
+$liveDc = @{ id = 'as-9'; intent = 'apply'; target = @{ '@odata.type' = '#microsoft.graph.groupAssignmentTarget'; groupId = $g1 } }
+$script:responses = @{ '*/deviceConfigurations/dc1/assignments' = { if ($Method -eq 'GET') { @{ value = @($liveDc) } } else { @{} } } }
 $fromDc = ConvertTo-AssignmentState @{ id = 'as-9'; intent = 'apply'; target = @{ '@odata.type' = '#microsoft.graph.groupAssignmentTarget'; groupId = $g1 } } $false
 $opC = [PSCustomObject]@{ Key = 'config|dc1'; Action = 'Change'; From = $fromDc; To = (S '' $true) }
 Invoke-ItemWrite -Item $itemDc -Operation $opC -Selection $selG1 -VppDeviceLicensing $true
-Assert ($script:calls.Count -eq 2 -and $script:calls[0].Method -eq 'DELETE' -and $script:calls[0].Uri -like '*/deviceConfigurations/dc1/assignments/as-9') 'write Single/change: DELETE of the old assignment first'
+Assert ($script:calls.Count -eq 3 -and $script:calls[0].Method -eq 'GET') 'write Single/change: reads the assignment right before writing'
+$script:calls = @($script:calls | Select-Object -Skip 1)
+Assert ($script:calls[0].Method -eq 'DELETE' -and $script:calls[0].Uri -like '*/deviceConfigurations/dc1/assignments/as-9') 'write Single/change: DELETE of the old assignment first'
 $pb = $script:calls[1].Body | ConvertFrom-Json
 Assert ($script:calls[1].Method -eq 'POST' -and $script:calls[1].Uri -like '*/deviceConfigurations/dc1/assignments' -and $pb.target.'@odata.type' -eq '#microsoft.graph.exclusionGroupAssignmentTarget' -and $pb.'@odata.type' -eq '#microsoft.graph.deviceConfigurationAssignment') 'write Single/change: POST of the new exclusion'
 
 # write, Single: a failing POST after the DELETE puts the old assignment back
 $script:calls = @()
 $script:postCount = 0
-$script:responses = @{ '*/deviceConfigurations/dc1/assignments' = { $script:postCount++; if ($script:postCount -eq 1) { throw 'rejected' }; @{} } }
+$script:responses = @{ '*/deviceConfigurations/dc1/assignments' = { if ($Method -eq 'GET') { return @{ value = @($liveDc) } }; $script:postCount++; if ($script:postCount -eq 1) { throw 'rejected' }; @{} } }
 $err = $null
 try { Invoke-ItemWrite -Item $itemDc -Operation $opC -Selection $selG1 -VppDeviceLicensing $true } catch { $err = $_.Exception.Message }
 $restorePost = @(Get-Calls 'POST')
 Assert ($err -and $err -like "*$($L.Restored)*" -and $restorePost.Count -eq 2 -and ($restorePost[1].Body | ConvertFrom-Json).target.'@odata.type' -eq '#microsoft.graph.groupAssignmentTarget') 'write Single/change: failed POST -> old assignment restored and reported'
+
+# someone else changed the assignment since it was loaded: nothing may be written
+function New-GraphError([string]$Code) { $e = [System.Management.Automation.ErrorRecord]::new([Exception]::new($Code), 'x', 'NotSpecified', $null); $e.ErrorDetails = [System.Management.Automation.ErrorDetails]::new('{"error":{"code":"' + $Code + '","message":"' + $Code + '"}}'); $e }
+function Get-WriteResult($Item, $Operation) { $script:calls = @(); try { Invoke-ItemWrite -Item $Item -Operation $Operation -Selection $selG1 -VppDeviceLicensing $true; 'written' } catch { $_.Exception.Message } }
+$withFilter = @{ id = 'as-10'; intent = 'apply'; target = @{ '@odata.type' = '#microsoft.graph.groupAssignmentTarget'; groupId = $g1; deviceAndAppManagementAssignmentFilterId = 'f-9'; deviceAndAppManagementAssignmentFilterType = 'include' } }
+$opAdd = [PSCustomObject]@{ Key = 'k'; Action = 'Add'; From = $null; To = (S '' $false) }
+foreach ($case in @('filter added', $withFilter, $opC), @('assigned meanwhile', $liveDc, $opAdd), @('removed meanwhile', $null, $opC)) {
+    $shown = $case[1]
+    $script:responses = @{ '*/deviceConfigurations/dc1/assignments' = { if ($Method -eq 'GET') { @{ value = @($shown) } } else { @{} } } }
+    $r = Get-WriteResult $itemDc $case[2]
+    Assert ($r -eq $L.ChangedMeanwhile -and @(Get-Calls 'POST').Count -eq 0 -and @(Get-Calls 'DELETE').Count -eq 0) "write Single: $($case[0]) by someone else -> nothing written ($r)"
+}
+$script:responses = @{ '*configurationPolicies/sc1/assignments' = @{ value = @($cur | Where-Object { $_.target.groupId -ne $g1 }) } }
+$r = Get-WriteResult $itemSc $opR
+Assert ($r -eq $L.ChangedMeanwhile -and @(Get-Calls 'POST').Count -eq 0) "write Replace: changed by someone else -> nothing written ($r)"
+$a1 = [PSCustomObject]@{ Intent = 'required'; Exclude = $false; FilterId = ''; FilterType = 'none'; Settings = @{ a = 1; b = @{ c = 2; d = @(1, 2) } } }
+$a2 = [PSCustomObject]@{ Intent = 'required'; Exclude = $false; FilterId = ''; FilterType = ''; Settings = @{ b = @{ d = @(1, 2); c = 2 }; a = 1 } }
+Assert (Test-SameAssignmentState $a1 $a2) 'same state: order of the settings and filter type none do not matter'
+$a2.Settings.b.c = 3
+Assert (-not (Test-SameAssignmentState $a1 $a2)) 'same state: a changed setting is noticed'
+
+# throttled after the DELETE: the POST is repeated instead of leaving the group without an assignment
+$oldSleep2 = $script:Sleep; $script:Sleep = { param($s) }
+$script:postCount = 0
+$script:responses = @{ '*/deviceConfigurations/dc1/assignments' = { if ($Method -eq 'GET') { return @{ value = @($liveDc) } }; $script:postCount++; if ($script:postCount -le 2) { throw (New-GraphError 'TooManyRequests') }; @{} } }
+$r = Get-WriteResult $itemDc $opC
+Assert ($r -eq 'written' -and $script:postCount -eq 3) "write Single/change: 429 on the POST is retried ($r, $script:postCount)"
+# the answer of the POST got lost: do not claim that there is no assignment
+$script:gets = 0
+$script:responses = @{ '*/deviceConfigurations/dc1/assignments' = { if ($Method -eq 'GET') { return @{ value = @($liveDc) } }; throw (New-GraphError 'GatewayTimeout') } }
+$r = Get-WriteResult $itemDc $opC
+Assert ($r -like "*$($L.RestoreUnneeded)*" -and $r -notlike "*$($L.RestoreFailed)*") "write Single/change: an assignment is there although the restore failed ($r)"
+$script:responses = @{ '*/deviceConfigurations/dc1/assignments' = { if ($Method -eq 'GET') { $script:gets++; if ($script:gets -eq 1) { return @{ value = @($liveDc) } }; return @{ value = @() } }; throw (New-GraphError 'GatewayTimeout') } }
+$r = Get-WriteResult $itemDc $opC
+Assert ($r -like "*$($L.RestoreFailed)*") "write Single/change: really no assignment left ($r)"
+$script:Sleep = $oldSleep2
 
 # ---- eventually consistent objects (MAM): stable read, retry, wait for the result ----
 $script:slept = 0
@@ -569,10 +608,25 @@ $script:calls = @()
 Invoke-ItemWrite -Item $itemEv -Operation ([PSCustomObject]@{ Key = 'k'; Action = 'Add'; From = $null; To = (S '' $false) }) -Selection (New-Selection 'group' $gB2 'B') -VppDeviceLicensing $true
 $sent2 = @(((Get-Calls 'POST')[0].Body | ConvertFrom-Json).assignments)
 Assert ($sent2.Count -eq 3 -and @($sent2 | Where-Object { $_.target.groupId -eq $g1 -and $_.target.'@odata.type' -like '*exclusion*' }).Count -eq 1) 'sent list: the next write keeps the exclusion a stale read would drop'
-Assert (@(Get-Calls 'GET').Count -eq 0) 'sent list: the next write does not read at all'
+Assert (@(Get-Calls 'GET').Count -ge 2) 'sent list: the next write still looks at Intune'
+# a colleague added a group meanwhile, Intune shows it: the next write keeps it; a target removed here does not come back
+$aCol = @{ id = 'col'; target = @{ '@odata.type' = '#microsoft.graph.groupAssignmentTarget'; groupId = 'gColleague' } }
+$script:responses['*/iosManagedAppProtections/ev1/assignments'] = @{ value = @($aC, $aCol) }
+$merged = Merge-SentAssignments $itemEv @($aC, $aCol)
+Assert ($merged.Count -eq 4) 'sent list: loading shows the group a colleague added'
+$script:calls = @()
+Invoke-ItemWrite -Item $itemEv -Operation ([PSCustomObject]@{ Key = 'k'; Action = 'Remove'; From = (S '' $false); To = $null }) -Selection (New-Selection 'group' $gB2 'B') -VppDeviceLicensing $true
+$sent3 = @(((Get-Calls 'POST')[0].Body | ConvertFrom-Json).assignments)
+Assert ($sent3.Count -eq 3 -and @($sent3 | Where-Object { $_.target.groupId -eq 'gColleague' }).Count -eq 1) 'sent list: the group of a colleague is kept'
+$aB = @{ id = 'b'; target = @{ '@odata.type' = '#microsoft.graph.groupAssignmentTarget'; groupId = $gB2 } }
+$merged = Merge-SentAssignments $itemEv @($aC, $aCol, $aB)
+Assert ($merged.Count -eq 3 -and @($merged | Where-Object { $_.target.groupId -eq $gB2 }).Count -eq 0) 'sent list: a target removed here does not come back from a stale read'
+$script:responses['*/iosManagedAppProtections/ev1/assignments'] = @{ value = @($aC) }
+$script:calls = @()
+Invoke-ItemWrite -Item $itemEv -Operation ([PSCustomObject]@{ Key = 'k'; Action = 'Add'; From = $null; To = (S '' $false) }) -Selection (New-Selection 'group' $gB2 'B') -VppDeviceLicensing $true
 $script:n = 0; $script:slept = 0
 $fin = Wait-ItemState $itemEv (New-Selection 'group' $gB2 'B') (S '' $false) -MaxSeconds 10
-Assert ($fin.Pending -and $fin.List.Count -eq 3) 'wait: returns the sent list (3 entries) when Intune does not show it yet'
+Assert ($fin.Pending -and $fin.List.Count -eq 4) 'wait: returns the sent list (4 entries) when Intune does not show it yet'
 $script:responses['*/iosManagedAppProtections/ev1/assignments'] = @{ value = @($aC) }
 $fin = Wait-ItemState $itemEv $selG1 (S '' $true) -MaxSeconds 10
 Assert ($fin.Pending -and @($fin.List | Where-Object { $_.target.groupId -eq $g1 }).Count -eq 1) 'wait: stale reads until the limit -> Pending, list = sent list'
@@ -745,6 +799,10 @@ $script:Sleep = $oldSleep
 
 Remove-Item Function:\Invoke-MgGraphRequest, Function:\Invoke-WebRequest
 $script:DirectHttp = $false; $script:GraphToken = $null
+
+# A further sign-in may bring another account: only the two places that compare it may connect
+$conOwner = @($toolAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Connect-GaaGraph' }, $true) | ForEach-Object { $q = $_.Parent; while ($q -and $q -isnot [System.Management.Automation.Language.FunctionDefinitionAst]) { $q = $q.Parent }; if ($q) { $q.Name } else { '(script)' } } | Sort-Object -Unique)
+Assert (($conOwner -join ',') -eq 'Connect-ForMore,Invoke-Connect') "every sign-in compares the account with the loaded data (found in: $($conOwner -join ', '))"
 
 # Every Graph call of the tool goes through Invoke-GaaGraph (otherwise it would miss the direct route)
 $mgDirect = @($toolAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Invoke-MgGraphRequest' }, $true))

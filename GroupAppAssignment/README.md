@@ -5,7 +5,7 @@
 Counterpart to the [Intune Bulk App Assignment Tool](https://github.com/TheJamberry/Intune-Bulk-App-Assignment-Tool):
 that one starts from the **apps** ("these apps to these groups"). This tool starts from the **group** –
 like `CollectionMembership` in the [SCCM-RightClickTools](https://github.com/azitc-ac/SCCM-RightClickTools/tree/main/CollectionMembership) –
-and shows not only apps but everything you typically assign to a (for example iOS) group.
+and shows not only apps but the policies you typically assign to a (for example iOS) group.
 
 ```
 ┌ Category ───────────┬ Not assigned ─────────┬──────────┬ Assigned ───────────────────────────────┐
@@ -173,6 +173,14 @@ or double-click `Start-GroupAppAssignment.bat` (parameters are passed on).
 
 ## Limits / assumptions
 
+- **Not shown:** administrative templates (ADMX), remediations, scripts, feature / quality / driver update profiles, enrollment
+  configurations and Autopilot profiles. "All" means all categories of this tool, not everything Intune can assign - for a
+  handover check these in the admin center as well. Assignments to *All users* / *All devices* also reach the group's members;
+  they are shown when you select that target.
+- **Filters** are shown and kept, but cannot be set here. A new assignment has none and applies to the whole group at once.
+- **Someone else edits at the same time:** right before writing, the tool reads the assignment again; if its intent, exclusion,
+  filter or settings differ from what was loaded, it writes nothing and says so. For app protection (MAM) Intune shows changes late:
+  targets added by others are taken over as soon as Intune shows them, a removal by others within the 10 minutes is not noticed.
 - Only the **direct** assignment to the group counts. Nested groups (the group is a member of an assigned
   group) are **not** resolved.
 - `$expand=assignments` on the lists is not among the documented query options; if the expansion is missing
