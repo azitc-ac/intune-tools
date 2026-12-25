@@ -276,8 +276,8 @@ list from the loader.
 
 ## Apps.csv
 
-The `Apps.csv` in this repository is a working example. Look through it before you build from it - delete the rows you do not need (the uninstall
-command of `Oracle_Database_Client`, for one, removes folders, registry keys and local groups).
+The `Apps.csv` in this repository holds examples of generally available apps. Look through it before you build from it and
+delete the rows you do not need. Rows of your own - licensed software, internal versions - belong in your copy, not in a public fork.
 
 `DisplayName` and `Version` become the name of the package folder. Not possible in them: `\ / : * ? " < > |`, the brackets `[ ]` and
 the backtick; everything else, including `'` and `$`, is taken as text. Editing the file in **Excel** works: UTF-8, ANSI and UTF-16 with semicolon, comma or tab are recognised, and the tool saves it as UTF-8 with
